@@ -24,6 +24,21 @@ export interface ParseOptions {
   now?: number;
 }
 
+/** Chrome's own limits: a cookie's name plus value, and each attribute's value. */
+export const MAX_PAIR_LENGTH = 4096;
+export const MAX_ATTRIBUTE_LENGTH = 1024;
+/**
+ * Control characters, tab excepted. Chrome refuses a cookie that has one, and
+ * refuses a header rule whose value has one, which would stop every rule update.
+ */
+const CONTROL = /[\x00-\x08\x0a-\x1f\x7f]/;
+
+/** Whether a cookie from an older jar would be accepted today (see parseSetCookie). */
+export function isStorable(cookie: Cookie): boolean {
+  return !CONTROL.test(cookie.name + cookie.value + cookie.domain + cookie.path) &&
+    cookie.name.length + cookie.value.length <= MAX_PAIR_LENGTH;
+}
+
 /** Hosts Chrome treats as potentially trustworthy even over http. */
 export function isLocalhost(host: string): boolean {
   return host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]";
@@ -59,12 +74,14 @@ export function parseSetCookie(header: string, url: URL, opts: ParseOptions = {}
   const now = opts.now ?? Date.now();
   const host = url.hostname.toLowerCase();
   const secureContext = url.protocol === "https:" || url.protocol === "wss:" || isLocalhost(host);
+  if (CONTROL.test(header)) return null;
 
   const [pair, ...attrs] = header.split(";");
   const eq = pair.indexOf("=");
   const name = (eq === -1 ? "" : pair.slice(0, eq)).trim();
   const value = (eq === -1 ? pair : pair.slice(eq + 1)).trim();
   if (!name && !value) return null;
+  if (name.length + value.length > MAX_PAIR_LENGTH) return null;
 
   let domainAttr: string | null = null;
   let path: string | null = null;
@@ -78,6 +95,7 @@ export function parseSetCookie(header: string, url: URL, opts: ParseOptions = {}
     const i = attr.indexOf("=");
     const key = (i === -1 ? attr : attr.slice(0, i)).trim().toLowerCase();
     const val = i === -1 ? "" : attr.slice(i + 1).trim();
+    if (val.length > MAX_ATTRIBUTE_LENGTH) continue; // ignored, as Chrome does
     switch (key) {
       case "domain":
         domainAttr = val.replace(/^\./, "").toLowerCase() || null;

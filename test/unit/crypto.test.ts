@@ -13,6 +13,14 @@ test("seal and unseal round-trip, with fresh IVs", async () => {
   assert.deepEqual(await unseal(key, a), value);
 });
 
+test("a jar of several hundred kilobytes seals and unseals", async () => {
+  const key = newKey();
+  const jar = Array.from({ length: 400 }, (_, i) => ({ name: `c${i}`, value: "v".repeat(1000) }));
+  const sealed = await seal(key, jar);
+  assert.ok(atob(sealed.data).length > 400_000);
+  assert.deepEqual(await unseal(key, sealed), jar);
+});
+
 test("a different key (after a reset) can't read the old jar", async () => {
   const sealed = await seal(newKey(), ["x"]);
   await assert.rejects(unseal(newKey(), sealed));

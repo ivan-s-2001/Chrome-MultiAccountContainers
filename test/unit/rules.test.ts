@@ -7,6 +7,8 @@ import {
   LOCKDOWN_RULE,
   MICROSOFT_DEVICE_REQUEST_HEADERS,
   buildRules,
+  buildSafeRules,
+  ruleOrigins,
   ruleUsage,
   serviceWorkerHosts,
 } from "../../src/background/rules.ts";
@@ -164,17 +166,94 @@ test("an assigned host redirects to the prompt from every tab but its container'
     promptUrl: "chrome-extension://abc/prompt.html",
     now,
   });
-  const redirect = rules.find((r) => r.action.type === "redirect")!;
-  const re = new RegExp(redirect.condition.regexFilter!);
-  assert.ok(re.test("https://portal.clienta.com/login?next=/home"));
-  assert.ok(re.test("https://portal.clienta.com"));
-  assert.ok(!re.test("https://sub.portal.clienta.com/"), "exact host only");
-  assert.ok(!re.test("https://portal.clienta.com.evil.net/"));
-  assert.ok(!re.test("https://xay/"), "dots are literal");
-  assert.deepEqual(redirect.condition.excludedTabIds, [2]);
-  assert.deepEqual(redirect.condition.resourceTypes, ["main_frame"]);
-  assert.equal(redirect.action.redirect?.regexSubstitution, "chrome-extension://abc/prompt.html#\\0");
-  assert.ok(rules.every((r) => r === redirect || r.priority! < redirect.priority!), "beats every other rule");
+  const redirects = rules.filter((r) => r.action.type === "redirect");
+  assert.equal(redirects.length, 2, "one rule per host");
+  const matches = (url: string) => redirects.some((r) => new RegExp(r.condition.regexFilter!).test(url));
+  assert.ok(matches("https://portal.clienta.com/login?next=/home"));
+  assert.ok(matches("https://portal.clienta.com"));
+  assert.ok(matches("http://x.y:8080/"));
+  assert.ok(!matches("https://sub.portal.clienta.com/"), "exact host only");
+  assert.ok(!matches("https://portal.clienta.com.evil.net/"));
+  assert.ok(!matches("https://xay/"), "dots are literal");
+  for (const redirect of redirects) {
+    assert.deepEqual(redirect.condition.excludedTabIds, [2]);
+    assert.deepEqual(redirect.condition.resourceTypes, ["main_frame"]);
+    assert.equal(redirect.action.redirect?.regexSubstitution, "chrome-extension://abc/prompt.html#\\0");
+    assert.ok(rules.every((r) => redirects.includes(r) || r.priority! < redirect.priority!), "beats every other rule");
+  }
+});
+
+test("each assigned host gets a regex of its own, however many a container has", () => {
+  // Chrome compiles a regex into at most 2 KB; five ordinary hosts in one regex were over it.
+  const hosts = ["portal.contoso.com", "admin.fabrikam.co.uk", "login.microsoftonline.com", "portal.azure.com",
+    "admin.microsoft.com", "intune.microsoft.com", "ww5.autotask.net"];
+  const rules = buildRules({
+    containers: [], knownTabIds: [], assignmentRedirects: [{ hosts, excludedTabIds: [] }], promptUrl: "chrome-extension://abc/prompt.html", now,
+  });
+  const redirects = rules.filter((r) => r.action.type === "redirect");
+  assert.deepEqual(redirects.map((r) => ruleOrigins.get(r)), hosts.map((host) => ({ kind: "assignment", host })));
+  for (const r of redirects) assert.ok(r.condition.regexFilter!.length < 70, r.condition.regexFilter);
+});
+
+test("a URL with user info never carries another host's cookies", () => {
+  const jar = jarFrom([
+    ["host=1", "https://bank.example.com/"],
+    ["deep=1; Path=/app", "https://bank.example.com/"],
+    ["dom=1; Domain=example.com", "https://bank.example.com/"],
+  ]);
+  const rules = buildRules({ containers: [{ id: "c1", tabIds: [7], cookies: jar }], knownTabIds: [7], now });
+  for (const url of [
+    "https://bank.example.com@evil.net/", "https://bank.example.com:x@evil.net/app", "https://bank.example.com@evil.net:8443/app/x",
+    "https://example.com@evil.net/", "wss://bank.example.com@evil.net/socket",
+  ]) {
+    for (const [ctx, type] of [["same-site", "xmlhttprequest"], ["cross-site-navigation", "main_frame"], ["cross-site", "image"]] as const) {
+      assert.equal(cookieHeaderFor(rules, 7, url, ctx, type), "", `${url} ${ctx}`);
+    }
+  }
+  assert.equal(cookieHeaderFor(rules, 7, "https://bank.example.com/app", "same-site"), "deep=1; host=1; dom=1", "the real host still gets them");
+
+  // And container tabs load such a URL without the user info in the first place.
+  const strip = rules.find((r) => r.action.redirect?.transform)!;
+  assert.deepEqual(strip.action.redirect!.transform, { username: "", password: "" });
+  assert.deepEqual(strip.condition.tabIds, [7], "container tabs only");
+  const re = new RegExp(strip.condition.regexFilter!, "i");
+  assert.ok(re.test("https://bank.example.com@evil.net/") && re.test("https://user:pw@intranet.example/x") && re.test("wss://a@b/"));
+  assert.ok(!re.test("https://example.com/path?email=a@b.com") && !re.test("https://example.com/@handle") && !re.test("https://example.com/#a@b"));
+  const allow = rules.find((r) => r.action.type === "allow")!;
+  assert.ok(strip.priority! > allow.priority!, "the allow rule must not stop it");
+});
+
+test("only rules that add cookies or a redirect may be left out when Chrome refuses one", () => {
+  const rules = buildRules({
+    containers: [{ id: "c1", tabIds: [1], cookies: jarFrom([["a=1", "https://x.com/"], ["b=1; Path=/app", "https://x.com/"]]) }],
+    knownTabIds: [1, 2],
+    noServiceWorkerHosts: ["x.com"],
+    assignmentRedirects: [{ hosts: ["x.com"], excludedTabIds: [1] }],
+    promptUrl: "chrome-extension://abc/prompt.html",
+    now,
+  });
+  for (const r of rules) {
+    const origin = ruleOrigins.get(r);
+    const setsCookie = r.action.requestHeaders?.some((h) => h.header === "cookie" && h.operation === "set") ?? false;
+    assert.equal(origin?.kind === "cookie", setsCookie, `rule ${r.id}`);
+    if (r.action.type === "allow" || r.action.requestHeaders?.some((h) => h.operation === "remove")) assert.equal(origin, undefined, "the allow and fallback rules stay");
+  }
+  const paths = rules.flatMap((r) => {
+    const origin = ruleOrigins.get(r);
+    return origin?.kind === "cookie" ? [origin.path] : [];
+  });
+  assert.ok(paths.includes("/") && paths.includes("/app"), "a cookie rule records the path it is for");
+});
+
+test("the safe rules block container tabs and leave normal tabs alone", () => {
+  const rules = buildSafeRules([1, 2, 3], [2, 3]);
+  const allow = rules.find((r) => r.action.type === "allow")!;
+  const block = rules.find((r) => r.action.type === "block")!;
+  assert.deepEqual(allow.condition.tabIds, [-1, 1, 2, 3]);
+  assert.deepEqual(block.condition.tabIds, [2, 3]);
+  assert.ok(block.priority! > allow.priority!, "the block wins in container tabs");
+  assert.ok(allow.priority! > LOCKDOWN_RULE.priority!);
+  assert.deepEqual(buildSafeRules([1], []).map((r) => r.action.type), ["allow"], "no container tabs, nothing to block");
 });
 
 test("only known tabs and tabless requests escape the lockdown", () => {

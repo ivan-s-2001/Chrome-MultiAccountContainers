@@ -14,7 +14,7 @@ import { validateBackup } from "../shared/backup.ts";
 import type { Backup, BgMessage, ContainerView, PopupState, PromptInfo, SnapshotReply } from "../shared/messages.ts";
 import { installMenus } from "./menus.ts";
 import { installSync, pull as syncPull, push as syncPush, syncStatus } from "./sync.ts";
-import { LOCKDOWN_RULE, buildRules, ruleUsage, serviceWorkerHosts as hostsFor } from "./rules.ts";
+import { LOCKDOWN_RULE, buildRules, buildSafeRules, ruleOrigins, ruleUsage, serviceWorkerHosts as hostsFor } from "./rules.ts";
 import * as settings from "./settings.ts";
 import * as state from "./state.ts";
 
@@ -31,14 +31,36 @@ export const stats = {
   lockdown: false,
   /** Containers whose cookie rules didn't fit Chrome's limits (their tabs send no cookies). */
   overBudget: [] as string[],
+  /** Rules Chrome refused in the last update that were left out so the rest could go in. */
+  leftOut: 0,
+  /** The full rule set couldn't be written: container tabs are blocked, normal tabs work. */
+  safeMode: false,
   lastError: "",
 };
+
+// --- Problems to show ---------------------------------------------------------
+// Anything that weakens a container (rules Chrome refused, a jar that couldn't
+// be saved) puts a "!" on the toolbar icon, with the causes in its tooltip.
+
+const problems = new Map<string, string>();
+
+function showProblems(): void {
+  const messages = [...problems.values()];
+  void chrome.action.setBadgeText({ text: messages.length ? "!" : "" });
+  void chrome.action.setTitle({ title: messages.length ? messages.join("\n\n") : "Containers" });
+}
+
+/** Sets one problem's message, or clears it with null. */
+function setProblem(key: string, message: string | null): void {
+  if (message === null ? !problems.delete(key) : problems.get(key) === message) return;
+  if (message !== null) problems.set(key, message);
+  showProblems();
+}
 
 // --- Rule sync -------------------------------------------------------------
 
 let syncing: Promise<void> | null = null;
 let dirty = false;
-let consecutiveFailures = 0;
 
 async function setLockdown(on: boolean): Promise<void> {
   await chrome.declarativeNetRequest.updateDynamicRules({
@@ -52,11 +74,14 @@ async function setLockdown(on: boolean): Promise<void> {
 function scheduleSync(): Promise<void> {
   dirty = true;
   syncing ??= (async () => {
-    while (dirty) {
-      dirty = false;
-      await syncRules();
+    try {
+      while (dirty) {
+        dirty = false;
+        await syncRules();
+      }
+    } finally {
+      syncing = null;
     }
-    syncing = null;
   })();
   return syncing;
 }
@@ -133,43 +158,170 @@ function buildWithinBudget(): chrome.declarativeNetRequest.Rule[] {
     dropped.push(state.getContainer(victim.id)?.name ?? victim.id);
     rules = buildRules({ containers: inputs, ...shared });
   }
-  if (dropped.join() !== stats.overBudget.join()) {
-    stats.overBudget = dropped;
-    void chrome.action.setBadgeText({ text: dropped.length ? "!" : "" });
-    void chrome.action.setTitle({
-      title: dropped.length
-        ? `Too many open containers for Chrome's rule limit; signed out until you close some: ${dropped.join(", ")}`
-        : "Containers",
-    });
-  }
+  stats.overBudget = dropped;
+  setProblem("budget", dropped.length
+    ? `Too many open containers for Chrome's rule limit; signed out until you close some: ${dropped.join(", ")}`
+    : null);
   return rules;
 }
 
+// --- Rules Chrome won't take ---------------------------------------------------
+// updateSessionRules takes every rule or none, so one refused rule would leave
+// all containers on stale rules. Three layers keep that from happening:
+// 1. Regexes are checked before the update. Chrome compiles each into at most
+//    2 KB, and a cookie's Path or a long host name can exceed that.
+// 2. If Chrome still refuses a rule, and it's one that only adds cookies or a
+//    redirect, it is left out and the update is tried again.
+// 3. If the full set can't be written at all, container tabs are blocked (they
+//    would otherwise run on old rules, or on none and use the profile's own
+//    cookies) while normal tabs keep working. The lockdown is never lifted.
+
+type Rule = chrome.declarativeNetRequest.Rule;
+
+const regexSupport = new Map<string, boolean>();
+
+async function regexSupported(rule: Rule): Promise<boolean> {
+  const regex = rule.condition.regexFilter;
+  if (!regex) return true;
+  const isCaseSensitive = rule.condition.isUrlFilterCaseSensitive ?? false;
+  const requireCapturing = rule.action.redirect?.regexSubstitution !== undefined;
+  const key = `${isCaseSensitive ? "s" : "i"}${requireCapturing ? "c" : "n"}${regex}`;
+  let ok = regexSupport.get(key);
+  if (ok === undefined) {
+    ok = await chrome.declarativeNetRequest.isRegexSupported({ regex, isCaseSensitive, requireCapturing })
+      .then((r) => r.isSupported, () => true); // can't tell: let the update decide
+    if (regexSupport.size >= 10_000) regexSupport.clear();
+    regexSupport.set(key, ok);
+  }
+  return ok;
+}
+
+/**
+ * Builds the rules and takes out what Chrome can't compile. A cookie whose
+ * Path makes a rule too big is removed from the jar, as if Chrome had refused
+ * the cookie, and the rules are built again; an assigned host whose redirect
+ * is too big opens without the prompt.
+ */
+async function buildSupported(): Promise<Rule[]> {
+  for (let pass = 0; ; pass++) {
+    const rules = buildWithinBudget();
+    const refused: Rule[] = [];
+    for (const rule of rules) {
+      if (rule.condition.regexFilter && !(await regexSupported(rule))) refused.push(rule);
+    }
+
+    const longPaths = new Map<string, Set<string>>();
+    for (const rule of refused) {
+      const origin = ruleOrigins.get(rule);
+      if (origin?.kind === "cookie") longPaths.set(origin.containerId, (longPaths.get(origin.containerId) ?? new Set()).add(origin.path));
+    }
+    if (!longPaths.size || pass === 3) {
+      const hosts = refused.flatMap((rule) => {
+        const origin = ruleOrigins.get(rule);
+        return origin?.kind === "assignment" ? [origin.host] : [];
+      });
+      setProblem("assignments", hosts.length
+        ? `Chrome can't make a rule for these sites, so they open without asking: ${hosts.join(", ")}`
+        : null);
+      return refused.length ? rules.filter((rule) => !refused.includes(rule)) : rules;
+    }
+    for (const [containerId, paths] of longPaths) {
+      const jar = state.getJar(containerId);
+      const kept = jar.filter((c) => !paths.has(c.path));
+      console.warn(`${jar.length - kept.length} cookie(s) dropped from ${containerId}: Path too long for a Chrome rule`);
+      await state.setJar(containerId, kept).catch((e) => console.error("jar save failed", e));
+    }
+  }
+}
+
+/** Test hook: makes the full rule update fail, as if Chrome had refused it. */
+let failRulesForTest = false;
+
+/** Replaces every session rule with these, or throws and changes nothing. */
+async function replaceSessionRules(rules: Rule[]): Promise<void> {
+  const existing = await chrome.declarativeNetRequest.getSessionRules();
+  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: existing.map((r) => r.id), addRules: rules });
+}
+
+/** How many refused rules one update may leave out before giving up on the full set. */
+const MAX_LEFT_OUT = 20;
+let retries = 0;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
 async function syncRules(): Promise<void> {
   const t0 = performance.now();
-  const rules = buildWithinBudget();
+  let rules: Rule[] = [];
+  let failure = "";
+  let leftOut = 0;
   try {
-    const existing = await chrome.declarativeNetRequest.getSessionRules();
-    await chrome.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: existing.map((r) => r.id),
-      addRules: rules,
-    });
-    stats.lastError = "";
-    consecutiveFailures = 0;
-    // Installed only once the allow rule exists, so a fresh install never
-    // blocks tabs that were open before it. Persists across restarts.
-    if (!stats.lockdown) await setLockdown(true).catch((e) => console.error("lockdown failed", e));
+    rules = await buildSupported();
+    for (;;) {
+      try {
+        if (!__RELEASE__ && failRulesForTest) throw new Error("rule update refused (test)");
+        await replaceSessionRules(rules);
+        failure = "";
+        break;
+      } catch (e) {
+        failure = String(e);
+        console.error("rule sync failed", e);
+        // Chrome names the rule it refused ("Rule with id 12 ...").
+        const refused = rules.find((r) => r.id === Number(/Rule with id (\d+)/.exec(failure)?.[1]));
+        if (!refused || !ruleOrigins.has(refused) || leftOut >= MAX_LEFT_OUT) break;
+        rules = rules.filter((r) => r !== refused);
+        leftOut++;
+      }
+    }
   } catch (e) {
-    stats.lastError = String(e);
-    console.error("rule sync failed", e, rules);
-    // Retry once; after that fail open rather than leave every tab blocked.
-    if (++consecutiveFailures === 1) dirty = true;
-    else if (stats.lockdown) await setLockdown(false).catch(() => {});
+    failure = String(e);
+    console.error("rule build failed", e);
   }
+
+  let written = !failure;
+  if (!failure) {
+    const wasSafeMode = stats.safeMode;
+    stats.safeMode = false;
+    retries = 0;
+    clearTimeout(retryTimer);
+    setProblem("rules", leftOut
+      ? `Chrome refused ${leftOut} container rule${leftOut === 1 ? "" : "s"}, so some sites in a container may be signed out.`
+      : null);
+    if (wasSafeMode) void reloadBlockedContainerTabs();
+  } else {
+    rules = buildSafeRules(state.knownTabIds(), state.listContainers().flatMap((c) => state.tabsOf(c.id)));
+    try {
+      await replaceSessionRules(rules);
+      written = true;
+      stats.safeMode = true;
+      setProblem("rules", `Chrome refused the container rules, so container tabs are blocked for now. Normal tabs still work. (${failure})`);
+    } catch (e) {
+      // The rules already installed stay, and so does the lockdown: a tab they don't know stays blocked.
+      console.error("safe rules failed", e);
+      setProblem("rules", `Chrome can't update the container rules, so new tabs may not load. (${e})`);
+    }
+    // The cause may pass; the next change to a jar or a tab tries again anyway.
+    if (retries < 3) {
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => void scheduleSync(), 5000 * ++retries);
+    }
+  }
+  // Installed only once the allow rule exists, so a fresh install never
+  // blocks tabs that were open before it. Persists across restarts.
+  if (written && !stats.lockdown) await setLockdown(true).catch((e) => console.error("lockdown failed", e));
+
+  stats.lastError = failure;
+  stats.leftOut = leftOut;
   stats.syncs++;
   stats.ruleCount = rules.length;
   stats.regexRuleCount = rules.filter((r) => r.condition.regexFilter).length;
   stats.lastSyncMs = Math.round(performance.now() - t0);
+}
+
+/** After the rules are back: reloads container tabs that were left on a blocked page. */
+async function reloadBlockedContainerTabs(): Promise<void> {
+  for (const tabId of state.listContainers().flatMap((c) => state.tabsOf(c.id))) {
+    const frames = await chrome.webNavigation.getAllFrames({ tabId }).catch(() => null);
+    if (frames?.find((f) => f.frameId === 0)?.errorOccurred) chrome.tabs.reload(tabId).catch(() => {});
+  }
 }
 
 // --- Jar changes -------------------------------------------------------------
@@ -177,7 +329,15 @@ async function syncRules(): Promise<void> {
 const notifyTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 async function commitJar(containerId: string, jar: Cookie[]): Promise<void> {
-  const saved = state.setJar(containerId, jar);
+  // The jar is in memory (and in the rules) either way; a failed save must not go unnoticed.
+  const saved = state.setJar(containerId, jar).then(
+    () => setProblem(`save:${containerId}`, null),
+    (e) => {
+      console.error("jar save failed", e);
+      const name = state.getContainer(containerId)?.name ?? containerId;
+      setProblem(`save:${containerId}`, `Couldn't save the sign-ins of ${name}. They work for now, but may be lost when Chrome restarts. (${e})`);
+    },
+  );
   void scheduleSync();
   clearTimeout(notifyTimers.get(containerId));
   notifyTimers.set(containerId, setTimeout(() => {
@@ -193,16 +353,26 @@ const captures = new Set<Promise<void>>();
 /** Navigations sent with stale cookies: whatever their responses set is discarded. */
 const staleRequests = new Set<string>();
 
+/**
+ * Stale checks that haven't decided yet, by request id. The check waits for
+ * earlier cookies to be stored, and the response to the request it is judging
+ * can arrive in the meantime; that response's cookies wait for the verdict.
+ */
+const staleVerdicts = new Map<string, Promise<void>>();
+
 chrome.webRequest.onHeadersReceived.addListener(
   (details) => {
-    const p = captureSetCookie(details).finally(() => captures.delete(p));
+    // Read now, not after an await: a redirect starts a new check under the
+    // same request id, and that check waits for this capture.
+    const verdict = staleVerdicts.get(details.requestId);
+    const p = captureSetCookie(details, verdict).finally(() => captures.delete(p));
     captures.add(p);
   },
   { urls: ["<all_urls>"] },
   ["responseHeaders", "extraHeaders"],
 );
 
-async function captureSetCookie(details: chrome.webRequest.OnHeadersReceivedDetails): Promise<void> {
+async function captureSetCookie(details: chrome.webRequest.OnHeadersReceivedDetails, staleVerdict?: Promise<void>): Promise<void> {
   if (details.tabId < 0) return;
   await state.ready;
   const containerId = state.containerOfTab(details.tabId);
@@ -212,6 +382,7 @@ async function captureSetCookie(details: chrome.webRequest.OnHeadersReceivedDeta
     .flatMap((h) => (h.value ?? "").split("\n"));
   if (!headers.length) return;
   stats.setCookieSeen += headers.length;
+  await staleVerdict;
   if (staleRequests.has(details.requestId)) {
     stats.setCookieIgnored += headers.length;
     return;
@@ -237,15 +408,28 @@ async function captureSetCookie(details: chrome.webRequest.OnHeadersReceivedDeta
 // discard whatever cookies the stale response tries to set (often a fresh
 // anonymous session that would clobber the login), and replay the navigation.
 chrome.webRequest.onSendHeaders.addListener(
-  (details) => void checkStaleNavigation(details),
+  (details) => {
+    if (details.tabId < 0 || details.method !== "GET") return;
+    let decided!: () => void;
+    const verdict = new Promise<void>((resolve) => {
+      decided = resolve;
+    });
+    staleVerdicts.set(details.requestId, verdict);
+    void checkStaleNavigation(details, decided)
+      .catch((e) => console.warn("stale check failed", e))
+      .finally(() => {
+        decided();
+        if (staleVerdicts.get(details.requestId) === verdict) staleVerdicts.delete(details.requestId);
+      });
+  },
   { urls: ["<all_urls>"], types: ["main_frame"] },
   ["requestHeaders", "extraHeaders"],
 );
 
 const replayedAt = new Map<string, number>();
 
-async function checkStaleNavigation(details: chrome.webRequest.OnSendHeadersDetails): Promise<void> {
-  if (details.tabId < 0 || details.method !== "GET") return;
+/** `decided` is called once the request is known to be stale or not, before any replay. */
+async function checkStaleNavigation(details: chrome.webRequest.OnSendHeadersDetails, decided: () => void): Promise<void> {
   await Promise.all(captures);
   const containerId = state.containerOfTab(details.tabId);
   if (!containerId) return;
@@ -263,6 +447,7 @@ async function checkStaleNavigation(details: chrome.webRequest.OnSendHeadersDeta
   stats.staleNavigations++;
   staleRequests.add(details.requestId);
   setTimeout(() => staleRequests.delete(details.requestId), 60_000);
+  decided(); // this request's own response may be among the captures the barrier waits for
   await barrier();
   chrome.tabs.update(details.tabId, { url: details.url }).catch(() => {});
 }
@@ -832,6 +1017,8 @@ const startup: Promise<{ httpTabs: number }> = state.ready
     }
     const added = await state.reconcileTabs(tabs, (tab) => groupContainer.get(tab.groupId) ?? null);
     await scheduleSync();
+    // The badge outlives the worker; make it say what this worker knows.
+    showProblems();
     const now = Date.now();
     for (const tabId of added) classifiedAt.set(tabId, now);
     for (const [tabId, url] of blockedNav) {
@@ -993,6 +1180,11 @@ if (!__RELEASE__) Object.assign(globalThis, {
     containerOfTab: state.containerOfTab,
     rules: () => chrome.declarativeNetRequest.getSessionRules(),
     setLimits: (next: Partial<typeof limits>) => Object.assign(limits, next),
+    failRules: (on: boolean) => {
+      failRulesForTest = on;
+      return scheduleSync();
+    },
+    problems: () => [...problems.values()],
     backdateUse: state.backdateUse,
     serviceWorkerHosts,
     deleteContainer: async (id: string) => {

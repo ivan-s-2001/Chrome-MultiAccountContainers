@@ -10,7 +10,12 @@ export interface Sealed {
   data: string;
 }
 
-const toB64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+/** In blocks: one String.fromCharCode(...bytes) call fails above about 60 KB (too many arguments). */
+function toB64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
 const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 const keyCache = new Map<string, Promise<CryptoKey>>();

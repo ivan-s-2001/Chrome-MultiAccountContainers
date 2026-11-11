@@ -357,6 +357,66 @@ try {
   await reopen(dflt, "a");
   check("a site another container still uses stays protected", (await register(dflt)) === "SecurityError", await register(dflt));
 
+  // --- URLs with user info ------------------------------------------------------------------
+  // Chrome matches a rule's filter against the URL as text, and
+  // "http://a.localhost@b.localhost/" starts like a.localhost's.
+  const sneaky = await openIn(c1.id, "b");
+  await sneaky.evaluate((to) => { location.href = to; }, `http://a.localhost@b.localhost:${PORT}/echo?userinfo`).catch(() => {});
+  await sneaky.waitForFunction(() => location.pathname === "/echo" && document.body?.innerText.includes('"host"'), { timeout: 10_000 }).catch(() => {});
+  const received = await sneaky.evaluate(() => JSON.parse(document.body.innerText)).catch((e) => ({ error: String(e) }));
+  check("a URL with user info doesn't carry that host's cookies to another host",
+    received.host === "b.localhost" && !/sid=|ho=|js=/.test(received.cookie), received);
+  check("...and loads without the user info", sneaky.url().startsWith(`http://b.localhost:${PORT}/echo`), sneaky.url());
+  await sneaky.close();
+
+  // --- Rules Chrome refuses ---------------------------------------------------------------------
+  // updateSessionRules takes every rule or none, so one refused rule must not stop the rest.
+  const lockdownOn = () => sw.evaluate(async () => (await chrome.declarativeNetRequest.getDynamicRules()).some((r) => r.action.type === "block"));
+  await get(p1, `/set?c=${enc(`deep=1; Path=/${"p".repeat(120)}`)}`); // too long for Chrome's 2 KB regex limit
+  await p1.evaluate(() => { document.cookie = "note=line1\nline2; path=/"; }); // not a valid header value
+  await get(p1, `/set?c=${enc("after=1; Path=/")}`);
+  await settle();
+  const afterBad = await sw.evaluate(() => ({ ...globalThis.mac.stats }));
+  check("a cookie Chrome can't make a rule for doesn't stop the rule updates",
+    afterBad.lastError === "" && !afterBad.safeMode && (await lockdownOn()) && (await echo(p1)).includes("after=1"), { afterBad, echo: await echo(p1) });
+  const keptNames = (await sw.evaluate((id) => globalThis.mac.getJar(id), c1.id)).map((c) => c.name);
+  check("...and that cookie is not kept", !keptNames.includes("deep") && !keptNames.includes("note"), keptNames);
+
+  await sw.evaluate(() => globalThis.mac.failRules(true));
+  const broken = {
+    safeMode: await sw.evaluate(() => globalThis.mac.stats.safeMode),
+    container: await p1.evaluate(() => fetch("/echo").then((r) => r.json()).then((j) => j.cookie, (e) => `blocked: ${e.message}`)),
+    normal: await echo(dflt),
+    badge: await sw.evaluate(() => chrome.action.getBadgeText({})),
+    lockdown: await lockdownOn(),
+  };
+  check("when Chrome refuses the rules, container tabs are blocked, not left to use the profile's cookies",
+    broken.safeMode && broken.container.startsWith("blocked") && broken.lockdown, broken);
+  check("...normal tabs keep working, and the toolbar icon shows a warning", broken.normal === "sid=default" && broken.badge === "!", broken);
+  await sw.evaluate(() => globalThis.mac.failRules(false));
+  const mended = {
+    container: await echo(p1),
+    badge: await sw.evaluate(() => chrome.action.getBadgeText({})),
+    safeMode: await sw.evaluate(() => globalThis.mac.stats.safeMode),
+  };
+  check("once the rules can be written again, the container works again", mended.container.includes("sid=one") && mended.badge === "" && !mended.safeMode, mended);
+
+  // --- A large jar ---------------------------------------------------------------------------------
+  const big = await sw.evaluate(() => globalThis.mac.createContainer("Big", "cyan"));
+  const bigPage = await openIn(big.id, "a");
+  for (let i = 1; i <= 80; i++) {
+    await bigPage.evaluate((to) => fetch(to, { mode: "no-cors", credentials: "include" }).catch(() => {}),
+      `http://big${i}.localhost:${PORT}/set?c=${enc(`big=${"v".repeat(1000)}; Path=/`)}`);
+  }
+  await sleep(800);
+  const bigJar = await sw.evaluate(async (id) => {
+    const jar = globalThis.mac.getJar(id);
+    const stored = (await chrome.storage.local.get(`jar:${id}`))[`jar:${id}`];
+    return { cookies: jar.length, jsonBytes: JSON.stringify(jar).length, savedBytes: atob(stored.data).length, problems: globalThis.mac.problems() };
+  }, big.id);
+  check("a 90 KB cookie jar is saved whole", bigJar.cookies === 80 && bigJar.savedBytes >= bigJar.jsonBytes && bigJar.problems.length === 0, bigJar);
+  await sw.evaluate((id) => globalThis.mac.deleteContainer(id), big.id);
+
   const rules = await sw.evaluate(() => globalThis.mac.rules());
   measure("session rules installed", { total: rules.length, regex: rules.filter((r) => r.condition.regexFilter).length });
 } catch (e) {

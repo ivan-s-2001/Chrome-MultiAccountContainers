@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyCookie, cookiesForUrl, parseSetCookie, serialize } from "../../src/shared/cookie.ts";
+import { applyCookie, cookiesForUrl, isStorable, parseSetCookie, serialize } from "../../src/shared/cookie.ts";
 
 const now = 1_700_000_000_000;
 const at = (s: string) => new URL(s);
@@ -23,6 +23,21 @@ test("rejects what Chrome rejects", () => {
   assert.equal(parseSetCookie("__Host-a=1; Secure; Path=/; Domain=example.com", at("https://example.com/")), null);
   assert.equal(parseSetCookie("a=1; HttpOnly", u, { fromScript: true }), null);
   assert.ok(parseSetCookie("a=1; Secure", at("http://a.localhost/")), "localhost is a secure context");
+});
+
+test("refuses cookies that can't go in a header, and ignores oversized attributes", () => {
+  const u = at("https://example.com/a/b");
+  for (const bad of ["a=line1\nline2", "a=b\rc", "a=b\u0000c", "a=1; Path=/x\ny", "na\u007fme=1"]) {
+    assert.equal(parseSetCookie(bad, u, { fromScript: true }), null, JSON.stringify(bad));
+  }
+  assert.ok(parseSetCookie("a=b\tc", u), "a tab is allowed");
+  assert.ok(parseSetCookie(`a=${"v".repeat(4095)}`, u), "4096 characters of name and value fit");
+  assert.equal(parseSetCookie(`a=${"v".repeat(4096)}`, u), null, "one more doesn't");
+  const longPath = parseSetCookie(`a=1; Path=/${"p".repeat(1024)}`, u)!;
+  assert.equal(longPath.path, "/a", "an attribute over 1024 characters is ignored, so the default path applies");
+  const old = { ...parseSetCookie("a=1", u)!, value: "x\ny" };
+  assert.equal(isStorable(old), false, "a cookie stored before this check is found on load");
+  assert.equal(isStorable(parseSetCookie("a=1", u)!), true);
 });
 
 test("jar replace, delete, and HttpOnly protection", () => {

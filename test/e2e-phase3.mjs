@@ -367,6 +367,26 @@ try {
   await mac(() => globalThis.mac.setManaged(null));
   const lockedOut = await mac(() => globalThis.mac.lockScreen());
   check("by default, locking the computer signs every container out", lockedOut.length === (await containers()).length && lockedOut.length > 0, lockedOut);
+
+  // --- Many sites assigned to one container -----------------------------------------------------
+  // Chrome compiles a regex into at most 2 KB. Five host names in one redirect rule were over
+  // that, and a rule Chrome refuses stops the whole update.
+  const many = ["portal.contoso.com", "admin.fabrikam.co.uk", "login.microsoftonline.com", "portal.azure.com", "admin.microsoft.com", "intune.microsoft.com"];
+  const holder = (await containers())[0];
+  for (const host of many) await remover.evaluate((host, id) => chrome.runtime.sendMessage({ type: "mac:assign", host, id }), host, holder.id);
+  await sleep(500);
+  const health = await mac(async () => ({
+    lastError: globalThis.mac.stats.lastError,
+    safeMode: globalThis.mac.stats.safeMode,
+    problems: globalThis.mac.problems(),
+    lockdown: (await chrome.declarativeNetRequest.getDynamicRules()).some((r) => r.action.type === "block"),
+  }));
+  check("six sites assigned to one container: the rules still update",
+    health.lastError === "" && !health.safeMode && health.lockdown && health.problems.length === 0, health);
+  // The redirect happens before any request leaves, so these names needn't resolve.
+  const sixth = await normalTab(`https://${many[5]}/start`);
+  await sixth.waitForFunction(() => location.protocol === "chrome-extension:", { timeout: 10_000 }).catch(() => {});
+  check("...and each still asks before it opens anywhere else", sixth.url().startsWith(`chrome-extension://${ext}/prompt.html#https://${many[5]}/start`), sixth.url());
 } catch (e) {
   check("suite ran to completion", false, String(e?.stack ?? e));
 } finally {

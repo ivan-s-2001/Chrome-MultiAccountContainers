@@ -79,6 +79,30 @@ const SECURE_SCHEMES = ["https", "wss"];
 const INSECURE_SCHEMES = ["http", "ws"];
 
 /**
+ * Ties a rule to the request's real host. urlFilter and regexFilter see the
+ * URL as text, and "https://bank.example@elsewhere.example/" starts like
+ * bank.example's; requestDomains looks at the host Chrome actually connects
+ * to. Left out for an IPv6 literal, which isn't a domain.
+ */
+const hostPin = (host: string) => (host.startsWith("[") ? {} : { requestDomains: [host] });
+
+/** A URL with a name (and password) before the host: "scheme://name@host/". */
+const USERINFO_RE = "^[a-z][a-z0-9+.-]*://[^/?#]*@";
+
+/** Where a rule came from, for the rules that can be left out if Chrome refuses them. */
+export type RuleOrigin =
+  | { kind: "cookie"; containerId: string; path: string }
+  | { kind: "assignment"; host: string }
+  | { kind: "userinfo" };
+
+/**
+ * Filled in by buildRules. A rule with an origin only adds cookies or a
+ * redirect, so leaving it out sends less, never more; the rest (the fallback,
+ * the allow rule, the markers) are what keep container tabs separate.
+ */
+export const ruleOrigins = new WeakMap<Rule, RuleOrigin>();
+
+/**
  * Conditions matching requests to `scope` under `path` over `schemes`. Several
  * conditions mean several rules with the same action.
  */
@@ -90,11 +114,16 @@ function matchConditions(
   const allSchemes = schemes.length === SECURE_SCHEMES.length + INSECURE_SCHEMES.length;
   if (path !== "/") {
     const hostRe = scope.exact ? escapeRe(scope.host) : `([^/:?#]*\\.)?${escapeRe(scope.host)}`;
-    return [{ regexFilter: `^(${schemes.join("|")})://${hostRe}(:[0-9]+)?${pathRe(path)}`, isUrlFilterCaseSensitive: true }];
+    return [{
+      regexFilter: `^(${schemes.join("|")})://${hostRe}(:[0-9]+)?${pathRe(path)}`,
+      isUrlFilterCaseSensitive: true,
+      ...hostPin(scope.host),
+    }];
   }
   if (scope.exact) {
-    // "^" after the host matches "/" or ":", so this is exactly this host, any port.
-    return schemes.map((scheme) => ({ urlFilter: `|${scheme}://${scope.host}^` }));
+    // "^" after the host matches "/" or ":", so the text is exactly this host,
+    // any port; the pin makes sure the request really goes there.
+    return schemes.map((scheme) => ({ urlFilter: `|${scheme}://${scope.host}^`, ...hostPin(scope.host) }));
   }
   // requestDomains matches the domain and every subdomain, as domain cookies do.
   if (allSchemes) return [{ requestDomains: [scope.host] }];
@@ -160,8 +189,8 @@ const P_ALLOW = 2;
 const P_FALLBACK = 3;
 /** Above everything: an assigned site never loads in the wrong tab, even a quarantined one. */
 const P_ASSIGN = 2_000_000_000;
-/** Hosts per redirect rule, keeping each regex small. */
-const ASSIGN_CHUNK = 20;
+/** Above the allow rule and every cookie rule: user info goes before anything is matched against the URL. */
+const P_USERINFO = P_ASSIGN - 1;
 
 /**
  * Chrome account consistency: how Google hands an account to the browser
@@ -196,6 +225,29 @@ export const LOCKDOWN_RULE: Rule = {
   action: { type: "block" as chrome.declarativeNetRequest.RuleActionType },
   condition: { resourceTypes: ALL_TYPES },
 };
+
+/**
+ * The rules for when Chrome won't take the full set even after the refused
+ * rules were left out: normal tabs work as usual, and container tabs are
+ * blocked, because without their rules they would use the profile's own cookies.
+ */
+export function buildSafeRules(knownTabIds: number[], containerTabIds: number[]): Rule[] {
+  const rules: Rule[] = [{
+    id: 1,
+    priority: P_ALLOW,
+    action: { type: "allow" as chrome.declarativeNetRequest.RuleActionType },
+    condition: { tabIds: [-1, ...knownTabIds], resourceTypes: ALL_TYPES },
+  }];
+  if (containerTabIds.length) {
+    rules.push({
+      id: 2,
+      priority: P_FALLBACK,
+      action: { type: "block" as chrome.declarativeNetRequest.RuleActionType },
+      condition: { tabIds: containerTabIds, resourceTypes: ALL_TYPES },
+    });
+  }
+  return rules;
+}
 
 export function buildRules({
   containers,
@@ -247,6 +299,21 @@ export function buildRules({
       },
       condition: { tabIds: allContainerTabs, resourceTypes: ALL_TYPES },
     });
+
+    // Container tabs load "https://name@host/" as "https://host/": the cookie
+    // rules match URL text, and user info would let one host's text stand in
+    // front of another host. Chrome asks for a password if the site wants one.
+    const userinfo: Rule = {
+      id: id++,
+      priority: P_USERINFO,
+      action: {
+        type: "redirect" as chrome.declarativeNetRequest.RuleActionType,
+        redirect: { transform: { username: "", password: "" } },
+      },
+      condition: { regexFilter: USERINFO_RE, tabIds: allContainerTabs, resourceTypes: ALL_TYPES },
+    };
+    ruleOrigins.set(userinfo, { kind: "userinfo" });
+    rules.push(userinfo);
   }
 
   // A service worker's fetches carry no tab id, so DNR can't give them a
@@ -276,9 +343,10 @@ export function buildRules({
 
   if (promptUrl) {
     for (const { hosts, excludedTabIds } of assignmentRedirects) {
-      for (let i = 0; i < hosts.length; i += ASSIGN_CHUNK) {
-        const alternatives = hosts.slice(i, i + ASSIGN_CHUNK).map(escapeRe).join("|");
-        rules.push({
+      // One host per rule. Chrome compiles each regex into at most 2 KB, which
+      // about four ordinary host names fill; a rule it refuses stops the whole update.
+      for (const host of hosts) {
+        const redirect: Rule = {
           id: id++,
           priority: P_ASSIGN,
           action: {
@@ -286,11 +354,13 @@ export function buildRules({
             redirect: { regexSubstitution: `${promptUrl}#\\0` },
           },
           condition: {
-            regexFilter: `^https?://(${alternatives})(:[0-9]+)?([/?].*)?$`,
+            regexFilter: `^https?://${escapeRe(host)}(:[0-9]+)?([/?].*)?$`,
             resourceTypes: ["main_frame"] as chrome.declarativeNetRequest.ResourceType[],
             ...(excludedTabIds.length && { excludedTabIds }),
           },
-        });
+        };
+        ruleOrigins.set(redirect, { kind: "assignment", host });
+        rules.push(redirect);
       }
     }
   }
@@ -367,12 +437,14 @@ export function buildRules({
               }),
             };
             for (const match of matchConditions(scope, path, schemes)) {
-              rules.push({
+              const rule: Rule = {
                 id: id++,
                 priority: P_FALLBACK + 10 + specificity * 100_000 + Math.min(path.length, 9_999) * 10 + bonus,
                 action,
                 condition: { tabIds: container.tabIds, resourceTypes: ALL_TYPES, ...match, ...condition },
-              });
+              };
+              ruleOrigins.set(rule, { kind: "cookie", containerId: container.id, path });
+              rules.push(rule);
             }
           }
         }

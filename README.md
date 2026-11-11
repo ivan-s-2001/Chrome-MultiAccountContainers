@@ -108,6 +108,7 @@ Chrome has no containers of its own, so the extension virtualizes cookies per ta
 - **In the page:** a script that runs before the page's own code gives `document.cookie`, `localStorage`, `sessionStorage` and IndexedDB a per-container view.
 - **New tabs:** a tab opened from a container tab, or created inside its group, joins that container. Until it's been assigned, its requests are held back, so nothing goes out with the wrong identity.
 - **After a restart:** every request is blocked until the extension has put the restored tabs back into their containers, then the blocked loads are replayed.
+- **If Chrome refuses the rules:** container tabs are blocked until the rules can be written again, and the toolbar icon shows a **!** with the reason. They are never left to use the normal profile's cookies. Normal tabs keep working.
 </details>
 
 <details>
@@ -143,6 +144,8 @@ Some tools serve every customer from the same address (Autotask, Intune), so a s
 - A cookie set during a redirect inside a background request (rare, on some sign-in flows) can be missed, and the site may ask you to sign in again.
 - Dragging a single tab to a new window takes it out of its group, so it leaves the container. Dragging the whole group keeps it.
 - Chrome limits how many rules an extension can have; with very many busy containers, the least recently used ones are signed out rather than leaked.
+- A cookie whose `Path` is too long for a Chrome rule (about 70 characters or more) isn't kept, as if the browser had refused it.
+- In a container tab, an address with a name and password in it (`https://name:password@site/`) loads without them; Chrome asks for the password if the site wants one.
 - "Only allow assigned sites in this container" isn't built yet.
 </details>
 

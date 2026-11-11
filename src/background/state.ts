@@ -2,7 +2,7 @@
 // killed at any time, so everything lives in chrome.storage and is reloaded
 // lazily; the in-memory copy is just a cache.
 
-import type { Cookie } from "../shared/cookie.ts";
+import { type Cookie, isExpired, isStorable } from "../shared/cookie.ts";
 import { type Sealed, isSealed, newKey, seal, unseal } from "../shared/crypto.ts";
 import { idleIds } from "../shared/idle.ts";
 import * as settings from "./settings.ts";
@@ -147,7 +147,9 @@ export const ready: Promise<void> = (async () => {
     }
     key ??= newKey();
     keys.set(c.id, key);
-    jars.set(c.id, jar);
+    // Expired cookies only take up room; a cookie stored before parseSetCookie
+    // checked for them could stop every rule update (see isStorable).
+    jars.set(c.id, jar.filter((k) => !isExpired(k, now) && isStorable(k)));
     if (Array.isArray(raw) || lost.includes(c.id)) void saveJar(c.id);
   }
   if (lost.length) {
@@ -393,8 +395,10 @@ export function getJar(id: string): Cookie[] {
   return jars.get(id) ?? [];
 }
 
+/** Replaces a container's jar (expired cookies are left out) and saves it; rejects if the save fails. */
 export async function setJar(id: string, jar: Cookie[]): Promise<void> {
-  jars.set(id, jar);
+  const now = Date.now();
+  jars.set(id, jar.filter((c) => !isExpired(c, now)));
   await saveJar(id);
 }
 
