@@ -1,3 +1,4 @@
+import { tr, countRu } from "../ui/locale.ts";
 // Toolbar popup. List view: which container this tab is in (and where this
 // site always opens), then the containers to open a tab in. Edit view: name,
 // emoji, colour, sites, sign out, delete.
@@ -75,38 +76,38 @@ function identity(): HTMLElement {
     return h("section", { class: "identity" },
       avatar(current, { large: true, thisTab: !!current }),
       h("div", { class: "who" },
-        h("strong", {}, current ? current.name : "Chrome page"),
-        h("span", { class: "page-note" }, current ? "This tab's page can't change container." : "Pages like this always use your normal profile.")));
+        h("strong", {}, current ? current.name : tr("Chrome page", "Страница браузера")),
+        h("span", { class: "page-note" }, current ? tr("This tab's page can't change container.", "Для этой страницы нельзя сменить контейнер.") : tr("Pages like this always use your normal profile.", "Такие страницы используют обычный профиль."))));
   }
-  const move = h("select", { class: "select bare", "aria-label": "Container for this tab", onchange: async (e: Event) => {
+  const move = h("select", { class: "select bare", "aria-label": tr("Container for this tab", "Контейнер текущей вкладки"), onchange: async (e: Event) => {
     const select = e.target as HTMLSelectElement;
     fitSelect(select);
     if (await attempt(() => send({ type: "mac:reopen", tabId: tab.id, id: select.value || null }))) window.close();
   } },
-  h("option", { value: "" }, "No container"),
+  h("option", { value: "" }, tr("No container", "Без контейнера")),
   ...state.containers.map((c) => h("option", { value: c.id, selected: c.id === current?.id }, optionLabel(c))));
   return h("section", { class: "identity" },
     avatar(current, { large: true, thisTab: !!current }),
-    h("div", { class: "who" }, move, h("span", { class: "secondary" }, `This tab · ${tab.host}`)));
+    h("div", { class: "who" }, move, h("span", { class: "secondary" }, tr(`This tab · ${tab.host}`, `Текущая вкладка · ${tab.host}`))));
 }
 
 function assignBar(): HTMLElement | null {
   const tab = state.tab;
   if (!tab?.host || !state.containers.length) return null;
-  const select = h("select", { class: "select", "aria-label": `Always open ${tab.host} in`, onchange: async (e: Event) => {
+  const select = h("select", { class: "select", "aria-label": tr(`Always open ${tab.host} in`, `Всегда открывать ${tab.host} в контейнере`), onchange: async (e: Event) => {
     const id = (e.target as HTMLSelectElement).value || null;
     if (!(await attempt(() => send({ type: "mac:assign", host: tab.host!, id, tabId: tab.id })))) return;
     if (id && id !== tab.containerId) window.close(); // the tab is moving there
     else await refresh();
   } },
-  h("option", { value: "" }, "Not assigned"),
+  h("option", { value: "" }, tr("Not assigned", "Не назначен")),
   ...state.containers.map((c) => h("option", { value: c.id, selected: c.id === tab.assignment?.containerId }, optionLabel(c))));
-  return h("div", { class: "assign" }, h("span", { class: "label" }, "Always open ", h("b", {}, tab.host), " in"), select);
+  return h("div", { class: "assign" }, h("span", { class: "label" }, tr("Always open ", "Всегда открывать "), h("b", {}, tab.host), tr(" in", " в")), select);
 }
 
 function meta(c: ContainerView): string {
-  const tabs = c.tabs === 0 ? "No tabs open" : c.tabs === 1 ? "1 tab" : `${c.tabs} tabs`;
-  const sites = c.sites.length ? ` · ${c.sites.length} site${c.sites.length === 1 ? "" : "s"}` : "";
+  const tabs = c.tabs === 0 ? tr("No tabs open", "Нет открытых вкладок") : c.tabs === 1 ? tr("1 tab", "1 вкладка") : tr(`${c.tabs} tabs`, countRu(c.tabs, ["вкладка", "вкладки", "вкладок"]));
+  const sites = c.sites.length ? tr(` · ${c.sites.length} site${c.sites.length === 1 ? "" : "s"}`, ` · ${countRu(c.sites.length, ["сайт", "сайта", "сайтов"])}`) : "";
   return `${c.hidden ? "Hidden · " : ""}${tabs}${sites}`;
 }
 
@@ -132,7 +133,7 @@ async function reorder(ids: string[], focusId?: string): Promise<void> {
 
 function item(c: ContainerView): HTMLElement {
   const isCurrent = c.id === state.tab?.containerId;
-  const main = h("button", { class: "row", type: "button", "data-id": c.id, title: `Open a new tab in ${c.name}`,
+  const main = h("button", { class: "row", type: "button", "data-id": c.id, title: tr(`Open a new tab in ${c.name}`, `Новая вкладка: ${c.name}`),
     onclick: () => void openIn(c),
     onkeydown: (e: KeyboardEvent) => {
       const ids = state.containers.map((x) => x.id);
@@ -152,17 +153,17 @@ function item(c: ContainerView): HTMLElement {
     } },
   avatar(c),
   h("span", { class: "text" },
-    h("span", { class: "name" }, h("span", {}, c.name), isCurrent && h("span", { class: "this-tab-dot", title: "This tab is in this container" })),
+    h("span", { class: "name" }, h("span", {}, c.name), isCurrent && h("span", { class: "this-tab-dot", title: tr("This tab is in this container", "Текущая вкладка в этом контейнере") })),
     h("span", { class: "secondary meta" }, meta(c))),
   c.shortcut && h("span", { class: "shortcut num", "aria-label": `Shortcut ${c.shortcut}` }, c.shortcut));
 
   const actions = h("span", { class: "actions" },
     c.tabs > 0 && h("button", { class: "icon-btn", type: "button", "aria-pressed": c.hidden ? "true" : "false",
-      "aria-label": c.hidden ? `Show ${c.name}'s tabs` : `Hide ${c.name}'s tabs`, title: c.hidden ? "Show tabs" : "Hide tabs",
+      "aria-label": c.hidden ? `Show ${c.name}'s tabs` : `Hide ${c.name}'s tabs`, title: c.hidden ? tr("Show tabs", "Показать вкладки") : tr("Hide tabs", "Свернуть вкладки"),
       onclick: async () => {
         if (await attempt(() => send({ type: "mac:hide", id: c.id, hidden: !c.hidden }))) await refresh(c.id);
       } }, icon(c.hidden ? "eyeOff" : "eye")),
-    h("button", { class: "icon-btn", type: "button", "aria-label": `Edit ${c.name}`, title: "Edit", onclick: () => editView(c) }, icon("edit")));
+    h("button", { class: "icon-btn", type: "button", "aria-label": tr(`Edit ${c.name}`, `Изменить: ${c.name}`), title: tr("Edit", "Изменить"), onclick: () => editView(c) }, icon("edit")));
 
   const li: HTMLLIElement = h("li", { class: `item${c.hidden ? " is-hidden" : ""}`, draggable: "true", "data-id": c.id,
     ondragstart: (e: DragEvent) => {
@@ -194,22 +195,22 @@ function item(c: ContainerView): HTMLElement {
 function listBody(): HTMLElement {
   if (!state.containers.length) {
     return h("div", { class: "empty" },
-      h("h2", {}, "No containers yet"),
-      h("p", { class: "secondary" }, "A container keeps its own sign-ins, separate from your normal tabs."),
-      h("button", { class: "btn filled", type: "button", onclick: () => editView(null) }, icon("plus"), "New container"));
+      h("h2", {}, tr("No containers yet", "Пока нет контейнеров")),
+      h("p", { class: "secondary" }, tr("A container keeps its own sign-ins, separate from your normal tabs.", "Контейнер сохраняет отдельные авторизации, независимо от обычных вкладок.")),
+      h("button", { class: "btn filled", type: "button", onclick: () => editView(null) }, icon("plus"), tr("New container", "Создать контейнер")));
   }
   const shown = state.containers.filter(matches);
   if (!shown.length) {
     const name = query.trim();
     return h("div", { class: "empty" },
-      h("h2", {}, `No containers match “${name}”`),
-      h("button", { class: "btn tonal", type: "button", onclick: () => editView(null, name) }, icon("plus"), `Create “${name}”`));
+      h("h2", {}, tr(`No containers match “${name}”`, `Контейнеры «${name}» не найдены`)),
+      h("button", { class: "btn tonal", type: "button", onclick: () => editView(null, name) }, icon("plus"), tr(`Create “${name}”`, `Создать «${name}»`)));
   }
-  return h("ul", { class: "list", "aria-label": "Containers" }, ...shown.map(item));
+  return h("ul", { class: "list", "aria-label": tr("Containers", "Контейнеры") }, ...shown.map(item));
 }
 
 function listView(focusId?: string): void {
-  const input = h("input", { type: "search", placeholder: "Search containers", "aria-label": "Search containers",
+  const input = h("input", { type: "search", placeholder: tr("Search containers", "Поиск контейнеров"), "aria-label": tr("Search containers", "Поиск контейнеров"),
     value: query, autofocus: !focusId, autocomplete: "off",
     oninput: (e: Event) => {
       query = (e.target as HTMLInputElement).value;
@@ -234,10 +235,10 @@ function listView(focusId?: string): void {
     h("div", { class: "notice", role: "alert", hidden: true }),
     body,
     h("hr", { class: "divider" }),
-    h("nav", { class: "footer", "aria-label": "More" },
+    h("nav", { class: "footer", "aria-label": tr("More", "Другие действия") },
       // With no containers the empty state's button is the one way to create one.
-      state.containers.length > 0 && h("button", { class: "row", type: "button", onclick: () => editView(null) }, icon("plus"), "New container"),
-      h("button", { class: "row", type: "button", onclick: () => chrome.runtime.openOptionsPage() }, icon("settings"), "Settings")));
+      state.containers.length > 0 && h("button", { class: "row", type: "button", onclick: () => editView(null) }, icon("plus"), tr("New container", "Создать контейнер")),
+      h("button", { class: "row", type: "button", onclick: () => chrome.runtime.openOptionsPage() }, icon("settings"), tr("Settings", "Настройки"))));
   show(view, focusId ? view.querySelector<HTMLElement>(`.item .row[data-id="${focusId}"]`) : undefined);
   fitSelect(view.querySelector<HTMLSelectElement>(".select.bare"));
 }
@@ -254,15 +255,15 @@ function editView(c: ContainerView | null, presetName = ""): void {
   const name = h("input", { class: "input", value: c?.name ?? presetName, maxlength: 40, required: true, autofocus: true,
     autocomplete: "off", "aria-describedby": "name-error" });
   const nameError = h("span", { class: "error-text", id: "name-error", role: "alert" });
-  // One selection: a pressed quick pick, or anything typed into "Other".
+  // One selection: a pressed quick pick, or anything typed into tr("Other", "Другой").
   let chosenEmoji = c?.emoji ?? "";
   const emoji = h("input", { class: "input emoji-input", value: QUICK_EMOJI.includes(chosenEmoji) ? "" : chosenEmoji,
-    "aria-label": "Other emoji", placeholder: "Other", autocomplete: "off",
+    "aria-label": tr("Other emoji", "Другой значок"), placeholder: tr("Other", "Другой"), autocomplete: "off",
     oninput: () => {
       chosenEmoji = emoji.value.trim();
       syncPicks();
     } });
-  const picks = QUICK_EMOJI.map((e) => h("button", { class: "emoji-pick", type: "button", "aria-label": `Use ${e}`, "aria-pressed": "false",
+  const picks = QUICK_EMOJI.map((e) => h("button", { class: "emoji-pick", type: "button", "aria-label": tr(`Use ${e}`, `Выбрать ${e}`), "aria-pressed": "false",
     onclick: () => {
       chosenEmoji = chosenEmoji === e ? "" : e;
       emoji.value = "";
@@ -297,7 +298,7 @@ function editView(c: ContainerView | null, presetName = ""): void {
     const box = h("div", { class: "confirm", role: "alertdialog", "aria-label": action },
       h("p", {}, text),
       h("div", { class: "buttons" },
-        h("button", { class: "btn text", type: "button", onclick: () => confirmSlot.replaceChildren() }, "Cancel"),
+        h("button", { class: "btn text", type: "button", onclick: () => confirmSlot.replaceChildren() }, tr("Cancel", "Отмена")),
         h("button", { class: "btn danger filled", type: "button", onclick: async () => {
           try {
             await run();
@@ -311,30 +312,30 @@ function editView(c: ContainerView | null, presetName = ""): void {
   }
 
   const sites = c && h("section", {},
-    h("h2", { class: "section-title" }, "Always opens here"),
+    h("h2", { class: "section-title" }, tr("Always opens here", "Закреплённые сайты")),
     c.sites.length
       ? h("ul", { class: "sites" }, ...c.sites.map((site) => h("li", { class: "site" }, icon("globe"), h("span", {}, site),
-        h("button", { class: "icon-btn", type: "button", "aria-label": `Stop always opening ${site} here`, title: "Remove",
+        h("button", { class: "icon-btn", type: "button", "aria-label": `Stop always opening ${site} here`, title: tr("Remove", "Удалить правило"),
           onclick: async (e: Event) => {
             await send({ type: "mac:assign", host: site, id: null });
             (e.currentTarget as HTMLElement).closest("li")?.remove();
             c.sites = c.sites.filter((s) => s !== site);
           } }, icon("close")))))
-      : h("p", { class: "secondary" }, "No sites yet. On a site, choose “Always open” in this popup or the right-click menu."));
+      : h("p", { class: "secondary" }, tr("No sites yet. On a site, choose “Always open” in this popup or the right-click menu.", "Нет закреплённых сайтов. Откройте сайт и выберите «Всегда открывать» в этом меню.")));
 
   const actions = c && h("div", { class: "edit-actions" },
     h("button", { class: "row", type: "button", onclick: () => confirm(
-      `Sign out of every site in ${c.name}? Its cookies and site data are erased; the container stays.`, "Sign out",
-      () => send({ type: "mac:reset", id: c.id })) }, icon("signOut"), "Sign out of everything"),
+      `Sign out of every site in ${c.name}? Its cookies and site data are erased; the container stays.`, tr("Sign out", "Выйти"),
+      () => send({ type: "mac:reset", id: c.id })) }, icon("signOut"), tr("Sign out of everything", "Выйти из всех аккаунтов")),
     h("button", { class: "row danger", type: "button", onclick: () => confirm(
-      `Delete ${c.name}? Its ${c.tabs === 1 ? "tab closes" : "tabs close"} and its sign-ins are erased.`, "Delete",
-      () => send({ type: "mac:delete", id: c.id })) }, icon("trash"), "Delete container"));
+      `Delete ${c.name}? Its ${c.tabs === 1 ? "tab closes" : "tabs close"} and its sign-ins are erased.`, tr("Delete", "Удалить"),
+      () => send({ type: "mac:delete", id: c.id })) }, icon("trash"), tr("Delete container", "Удалить контейнер")));
 
   const form = h("form", { novalidate: true, onsubmit: async (e: Event) => {
     e.preventDefault();
     const fields = { name: name.value.trim(), color, emoji: chosenEmoji };
     if (!fields.name) {
-      nameError.textContent = "Give the container a name.";
+      nameError.textContent = tr("Give the container a name.", "Введите название контейнера.");
       name.setAttribute("aria-invalid", "true");
       name.focus();
       return;
@@ -350,19 +351,19 @@ function editView(c: ContainerView | null, presetName = ""): void {
     }
   } },
   h("header", { class: "panel-head" },
-    h("button", { class: "icon-btn", type: "button", "aria-label": "Back", onclick: () => listView(c?.id) }, icon("back")),
-    h("h1", {}, c ? "Edit container" : "New container")),
+    h("button", { class: "icon-btn", type: "button", "aria-label": tr("Back", "Назад"), onclick: () => listView(c?.id) }, icon("back")),
+    h("h1", {}, c ? tr("Edit container", "Изменить контейнер") : tr("New container", "Создать контейнер"))),
   h("div", { class: "panel-body" },
-    h("label", { class: "field" }, h("span", {}, "Name"), name, nameError),
-    h("div", { class: "field", role: "group", "aria-label": "Emoji" }, h("span", {}, "Emoji"), h("div", { class: "emoji-row" }, ...picks, emoji)),
-    h("div", { class: "field" }, h("span", { id: "colour-label" }, "Colour"),
+    h("label", { class: "field" }, h("span", {}, tr("Name", "Название")), name, nameError),
+    h("div", { class: "field", role: "group", "aria-label": tr("Emoji", "Значок") }, h("span", {}, tr("Emoji", "Значок")), h("div", { class: "emoji-row" }, ...picks, emoji)),
+    h("div", { class: "field" }, h("span", { id: "colour-label" }, tr("Colour", "Цвет")),
       h("div", { class: "swatches", role: "radiogroup", "aria-labelledby": "colour-label" }, ...swatches)),
     sites,
     actions,
     confirmSlot),
   h("footer", { class: "panel-foot" },
-    h("button", { class: "btn text", type: "button", onclick: () => listView(c?.id) }, "Cancel"),
-    h("button", { class: "btn filled", type: "submit" }, c ? "Save" : "Create")));
+    h("button", { class: "btn text", type: "button", onclick: () => listView(c?.id) }, tr("Cancel", "Отмена")),
+    h("button", { class: "btn filled", type: "submit" }, c ? tr("Save", "Сохранить") : tr("Create", "Создать"))));
   form.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !confirmSlot.childElementCount) {
       e.preventDefault();
@@ -376,4 +377,9 @@ function editView(c: ContainerView | null, presetName = ""): void {
   show(form, name);
 }
 
-void load().then(() => listView());
+void load().then(() => listView()).catch((e: unknown) => {
+  app.replaceChildren(h("div", { class: "empty" },
+    h("h2", {}, tr("Could not load containers", "Не удалось загрузить контейнеры")),
+    h("p", { class: "secondary" }, String(e)),
+    h("button", { class: "btn filled", type: "button", onclick: () => location.reload() }, tr("Try again", "Повторить"))));
+});

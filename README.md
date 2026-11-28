@@ -92,7 +92,7 @@ Chrome's own Google sign-in (the profile picture at the top right) can sign the 
 4. To keep a site in one container, open the popup on that site and pick a container under **Always open *site* in**.
 5. Right-click a link and choose **Open link in container** to send it straight to one.
 
-Containers sign out when Chrome closes, after 4 hours without use, and when the computer locks. To stay signed in across restarts, turn on **Settings → Stay signed in after Chrome closes**.
+Containers sign out when Chrome closes, after 4 hours without use, and when the computer locks. To stay signed in across restarts, turn on **Settings → Stay signed in after Chrome closes**. Select **Never** for idle sign-out and turn off sign-out on computer lock only if appropriate for your device. Secure defaults remain unchanged.
 
 ---
 

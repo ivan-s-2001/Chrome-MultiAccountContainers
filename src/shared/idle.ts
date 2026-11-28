@@ -2,6 +2,7 @@
 
 /** Ids of containers last used at least `timeoutMinutes` ago; never used counts as long ago. */
 export function idleIds(lastUsed: Record<string, number>, ids: string[], timeoutMinutes: number, now: number): string[] {
+  if (timeoutMinutes === 0) return [];
   const limit = timeoutMinutes * 60_000;
   return ids.filter((id) => now - (lastUsed[id] ?? 0) >= limit);
 }

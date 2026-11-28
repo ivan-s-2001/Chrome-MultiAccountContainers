@@ -1,3 +1,4 @@
+import { tr } from "./locale.ts";
 // Tiny DOM helpers and the icon set shared by the extension's pages.
 
 import type { BgMessage } from "../shared/messages.ts";
@@ -66,8 +67,8 @@ export function icon(name: IconName): SVGSVGElement {
 export const COLORS = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"] as const;
 
 export const COLOR_NAMES: Record<(typeof COLORS)[number], string> = {
-  grey: "Grey", blue: "Blue", red: "Red", yellow: "Yellow", green: "Green",
-  pink: "Pink", purple: "Purple", cyan: "Cyan", orange: "Orange",
+  grey: tr("Grey", "Серый"), blue: tr("Blue", "Синий"), red: tr("Red", "Красный"), yellow: tr("Yellow", "Жёлтый"), green: tr("Green", "Зелёный"),
+  pink: tr("Pink", "Розовый"), purple: tr("Purple", "Фиолетовый"), cyan: tr("Cyan", "Бирюзовый"), orange: tr("Orange", "Оранжевый"),
 };
 
 /** A container's avatar: its emoji, or its first letter, on its colour. */

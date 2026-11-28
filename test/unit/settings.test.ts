@@ -41,3 +41,9 @@ test("an invalid managed value falls back to the user's valid one", () => {
   assert.equal(values.idleTimeoutMinutes, 480);
   assert.deepEqual(locked, []);
 });
+
+test("zero disables idle sign-out but other below-minimum values remain invalid", () => {
+  assert.equal(resolveSettings({}, { idleTimeoutMinutes: 0 }).values.idleTimeoutMinutes, 0);
+  assert.equal(resolveSettings({ idleTimeoutMinutes: 0 }, { idleTimeoutMinutes: 60 }).values.idleTimeoutMinutes, 0);
+  assert.equal(resolveSettings({}, { idleTimeoutMinutes: 1 }).values.idleTimeoutMinutes, DEFAULTS.idleTimeoutMinutes);
+});

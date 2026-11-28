@@ -45,7 +45,7 @@ export function validValue<K extends SettingKey>(key: K, value: unknown): Settin
     case "keyStorage":
       return (value === "memory" || value === "disk" ? value : undefined) as Settings[K] | undefined;
     case "idleTimeoutMinutes":
-      return (Number.isInteger(value) && (value as number) >= IDLE_MIN && (value as number) <= IDLE_MAX ? value : undefined) as Settings[K] | undefined;
+      return (value === 0 || (Number.isInteger(value) && (value as number) >= IDLE_MIN && (value as number) <= IDLE_MAX) ? value : undefined) as Settings[K] | undefined;
     default:
       return (typeof value === "boolean" ? value : undefined) as Settings[K] | undefined;
   }
