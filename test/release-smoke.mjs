@@ -56,7 +56,7 @@ try {
 
   // Sign in inside the container, then look from an ordinary tab.
   const url = u("a", "/page");
-  await send({ type: "mac:open", id: work.id, url });
+  const insideId = await send({ type: "mac:open", id: work.id, url });
   const inside = await (await browser.waitForTarget((t) => t.url() === url, { timeout: 10_000 })).page();
   await inside.waitForFunction(() => document.readyState === "complete");
   await inside.evaluate((p) => fetch(p), "/set?c=session%3Dwork%3B%20Path%3D%2F");
@@ -67,6 +67,11 @@ try {
   const outside = await browser.newPage();
   await sleep(700);
   await outside.goto(u("a", "/echo"));
+  const tabList = await send({ type: "mac:list" });
+  check("container tab picker lists the opened tab", tabList.containers.find((c) => c.id === work.id)?.openTabs.some((t) => t.id === insideId), tabList);
+  check("focus rejects a tab with the wrong container", Boolean((await send({ type: "mac:focus-tab", tabId: insideId, containerId: "wrong" }))?.error));
+  await send({ type: "mac:focus-tab", tabId: insideId, containerId: work.id });
+  check("focus selects the container tab", await popup.evaluate(async (id) => (await chrome.tabs.get(id)).active, insideId));
   const seenOutside = JSON.parse(await outside.evaluate(() => document.body.innerText)).cookie;
   check("ordinary tab can't see it", !seenOutside.includes("session=work"), seenOutside);
 

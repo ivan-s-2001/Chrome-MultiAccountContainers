@@ -12,6 +12,7 @@ export interface SnapshotReply {
 /** One container as the popup shows it. */
 export interface ContainerView extends Container {
   tabs: number;
+  openTabs: { id: number; title: string; active: boolean; windowId: number }[];
   sites: string[];
   /** Every one of its tab groups is collapsed. */
   hidden: boolean;
@@ -62,6 +63,7 @@ export type BgMessage =
   | { type: "mac:sign-out-all" }
   | { type: "mac:delete"; id: string }
   | { type: "mac:open"; id: string; url?: string; windowId?: number }
+  | { type: "mac:focus-tab"; tabId: number; containerId: string }
   | { type: "mac:reopen"; tabId: number; id: string | null }
   | { type: "mac:assign"; host: string; id: string | null; tabId?: number }
   | { type: "mac:prompt-info"; url: string }

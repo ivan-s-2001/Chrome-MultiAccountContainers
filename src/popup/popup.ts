@@ -131,6 +131,28 @@ async function reorder(ids: string[], focusId?: string): Promise<void> {
   if (await attempt(() => send({ type: "mac:reorder", ids }))) await refresh(focusId);
 }
 
+function tabsView(c: ContainerView): void {
+  const view = h("div", { class: "tabs-panel" },
+    h("header", { class: "panel-head" },
+      h("button", { class: "icon-btn", type: "button", "aria-label": tr("Back", "Назад"), onclick: () => listView(c.id) }, icon("back")),
+      avatar(c), h("h1", {}, c.name)),
+    h("div", { class: "notice", role: "alert", hidden: true }),
+    h("button", { class: "row new-tab-action", type: "button", onclick: () => void openIn(c) }, icon("plus"), tr("Open new tab", "Новая вкладка")),
+    h("hr", { class: "divider" }),
+    c.openTabs.length ? h("ul", { class: "list tab-list", "aria-label": tr("Open tabs", "Открытые вкладки") },
+      ...c.openTabs.map((tab) => h("li", {},
+        h("button", { class: "row tab-entry", type: "button", title: tab.title,
+          "aria-current": tab.id === state.tab?.id ? "page" : undefined,
+          onclick: async () => {
+            if (await attempt(() => send({ type: "mac:focus-tab", tabId: tab.id, containerId: c.id }))) window.close();
+          } }, icon("globe"), h("span", { class: "tab-title" }, tab.title), tab.id === state.tab?.id && icon("check")))))
+      : h("p", { class: "secondary empty" }, tr("No tabs open", "Нет открытых вкладок")),
+    h("hr", { class: "divider" }),
+    h("button", { class: "row", type: "button", onclick: () => editView(c) }, icon("settings"), tr("Manage container", "Управление контейнером")));
+  view.addEventListener("keydown", (e) => { if (e.key === "Escape") listView(c.id); });
+  show(view, view.querySelector<HTMLElement>(".panel-head button"));
+}
+
 function item(c: ContainerView): HTMLElement {
   const isCurrent = c.id === state.tab?.containerId;
   const main = h("button", { class: "row", type: "button", "data-id": c.id, title: tr(`Open a new tab in ${c.name}`, `Новая вкладка: ${c.name}`),
@@ -158,6 +180,7 @@ function item(c: ContainerView): HTMLElement {
   c.shortcut && h("span", { class: "shortcut num", "aria-label": `Shortcut ${c.shortcut}` }, c.shortcut));
 
   const actions = h("span", { class: "actions" },
+    h("button", { class: "icon-btn tabs-btn", type: "button", "aria-label": tr(`Open tabs in ${c.name}`, `Вкладки: ${c.name}`), title: tr("Open tabs", "Открытые вкладки"), onclick: () => tabsView(c) }, icon("chevronRight")),
     c.tabs > 0 && h("button", { class: "icon-btn", type: "button", "aria-pressed": c.hidden ? "true" : "false",
       "aria-label": c.hidden ? `Show ${c.name}'s tabs` : `Hide ${c.name}'s tabs`, title: c.hidden ? tr("Show tabs", "Показать вкладки") : tr("Hide tabs", "Свернуть вкладки"),
       onclick: async () => {
@@ -165,7 +188,7 @@ function item(c: ContainerView): HTMLElement {
       } }, icon(c.hidden ? "eyeOff" : "eye")),
     h("button", { class: "icon-btn", type: "button", "aria-label": tr(`Edit ${c.name}`, `Изменить: ${c.name}`), title: tr("Edit", "Изменить"), onclick: () => editView(c) }, icon("edit")));
 
-  const li: HTMLLIElement = h("li", { class: `item${c.hidden ? " is-hidden" : ""}`, draggable: "true", "data-id": c.id,
+  const li: HTMLLIElement = h("li", { class: `item${c.hidden ? " is-hidden" : ""}${isCurrent ? " is-current" : ""}`, "data-color": c.color, draggable: "true", "data-id": c.id,
     ondragstart: (e: DragEvent) => {
       e.dataTransfer?.setData("text/plain", c.id);
       li.classList.add("dragging");

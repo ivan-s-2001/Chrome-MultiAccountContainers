@@ -100,3 +100,17 @@ body { width: 340px; }
 .confirm .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .panel-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--outline-variant); }
 .footer { padding-bottom: 8px; }
+
+/* Firefox-style explicit container identity and tab picker. */
+.item { border-inline-start: 3px solid var(--c, transparent); }
+.item .row, .item:hover .row, .item:focus-within .row, .item.is-hidden .row { padding-right: 112px; }
+.item .actions { opacity: 1; pointer-events: auto; }
+.item .shortcut { display: none; }
+.item.is-current { background: var(--surface-container); }
+.item.is-current .name { font-weight: 600; }
+.tabs-panel .panel-head { gap: 8px; }
+.tabs-panel .panel-head h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs-panel .tab-entry { width: 100%; min-width: 0; }
+.tab-title { flex: 1; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; text-align: left; }
+.tab-entry[aria-current="page"] { background: var(--surface-container); }
+.new-tab-action { font-weight: 600; }

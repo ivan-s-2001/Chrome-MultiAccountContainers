@@ -17,6 +17,7 @@ import { installSync, pull as syncPull, push as syncPush, syncStatus } from "./s
 import { LOCKDOWN_RULE, buildRules, buildSafeRules, ruleOrigins, ruleUsage, serviceWorkerHosts as hostsFor } from "./rules.ts";
 import * as settings from "./settings.ts";
 import * as state from "./state.ts";
+import { tr } from "../ui/locale.ts";
 
 export const stats = {
   syncs: 0,
@@ -44,10 +45,35 @@ export const stats = {
 
 const problems = new Map<string, string>();
 
+const badgeColors: Record<state.GroupColor, string> = {
+  grey: "#5f6368", blue: "#1a73e8", red: "#c5221f", yellow: "#806000",
+  green: "#188038", pink: "#b83280", purple: "#8430ce", cyan: "#007b83", orange: "#b64b00",
+};
+
+async function paintIdentity(tabId: number): Promise<void> {
+  const container = state.getContainer(state.containerOfTab(tabId) ?? "");
+  const messages = [...problems.values()];
+  const title = messages.length ? messages.join("\n\n") : container
+    ? tr("Containers", "Контейнеры") + " · " + container.name
+    : tr("Containers", "Контейнеры");
+  const text = messages.length ? "!" : container ? Array.from(container.name).slice(0, 2).join("").toUpperCase() : "";
+  await Promise.all([
+    chrome.action.setBadgeBackgroundColor({ tabId, color: messages.length ? "#c5221f" : container ? badgeColors[container.color] : "#5f6368" }),
+    chrome.action.setBadgeText({ tabId, text }),
+    chrome.action.setTitle({ tabId, title }),
+  ]).catch(() => {}); // tab may have closed
+}
+
+async function repaintIdentities(): Promise<void> {
+  const tabs = await chrome.tabs.query({});
+  await Promise.all(tabs.filter((t) => t.id !== undefined).map((t) => paintIdentity(t.id!)));
+}
+
 function showProblems(): void {
   const messages = [...problems.values()];
   void chrome.action.setBadgeText({ text: messages.length ? "!" : "" });
-  void chrome.action.setTitle({ title: messages.length ? messages.join("\n\n") : "Containers" });
+  void chrome.action.setTitle({ title: messages.length ? messages.join("\n\n") : tr("Containers", "Контейнеры") });
+  void repaintIdentities().catch(() => {});
 }
 
 /** Sets one problem's message, or clears it with null. */
@@ -474,6 +500,7 @@ function classify(tabId: number, containerId: string | null): Promise<void> {
     await state.classifyTab(tabId, containerId);
     classifiedAt.set(tabId, Date.now());
     await scheduleSync();
+    void paintIdentity(tabId);
     const url = blockedNav.get(tabId);
     if (url) {
       blockedNav.delete(tabId);
@@ -555,6 +582,7 @@ chrome.tabs.onActivated.addListener(({ tabId }) => void (async () => {
   await startup;
   const containerId = state.containerOfTab(tabId);
   if (containerId) await state.markUsed(containerId);
+  void paintIdentity(tabId);
 })());
 
 chrome.tabs.onRemoved.addListener((tabId) => void (async () => {
@@ -674,8 +702,9 @@ async function onTabGroupChanged(tabId: number): Promise<void> {
   if (target === current) return;
   if (target && !roomFor(target)) {
     logEvent("group-move-refused", { tabId, to: target });
-    void chrome.action.setBadgeText({ text: "!" });
-    void chrome.action.setTitle({ title: "Chrome's rule limit is full, so that tab stayed where it was. Close a container's tabs first." });
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: "#c5221f" }).catch(() => {});
+    await chrome.action.setBadgeText({ tabId, text: "!" }).catch(() => {});
+    await chrome.action.setTitle({ tabId, title: "Chrome's rule limit is full, so that tab stayed where it was. Close a container's tabs first." }).catch(() => {});
     if (current) await groupTab(tabId, current);
     else await chrome.tabs.ungroup(tabId).catch(() => {});
     return;
@@ -712,6 +741,7 @@ async function onGroupEdited(groupId: number): Promise<void> {
     logEvent("container-edited", { containerId: container.id, ...changes });
   }
   await refreshGroups(container.id);
+  void repaintIdentities().catch(() => {});
 }
 
 /** Makes every tab group of a container show its current name, emoji and colour. */
@@ -806,13 +836,18 @@ async function shortcutsByContainer(): Promise<Map<string, string>> {
 
 async function popupState(tabId?: number): Promise<PopupState> {
   const shortcuts = await shortcutsByContainer();
+  const allTabs = await chrome.tabs.query({});
   const containers: ContainerView[] = [];
   for (const c of state.listContainers()) {
     const groups = await Promise.all(state.groupsOf(c.id).map((g) => chrome.tabGroups.get(g).catch(() => null)));
     const live = groups.filter((g) => g !== null);
+    const openTabs = allTabs.filter((t) => t.id !== undefined && state.containerOfTab(t.id) === c.id)
+      .sort((a, b) => a.windowId - b.windowId || a.index - b.index)
+      .map((t) => ({ id: t.id!, title: t.title || t.url || tr("New tab", "Новая вкладка"), active: t.active, windowId: t.windowId }));
     containers.push({
       ...c,
-      tabs: state.tabsOf(c.id).length,
+      tabs: openTabs.length,
+      openTabs,
       sites: Object.keys(state.assignmentsOf(c.id)).sort(),
       hidden: live.length > 0 && live.every((g) => g.collapsed),
       shortcut: shortcuts.get(c.id) ?? "",
@@ -938,6 +973,7 @@ async function handle(msg: BgMessage, sender: chrome.runtime.MessageSender): Pro
       const { id, type: _, ...changes } = msg;
       const updated = await state.updateContainer(id, changes);
       await refreshGroups(id);
+      void repaintIdentities().catch(() => {});
       return updated;
     }
     case "mac:reorder":
@@ -954,6 +990,14 @@ async function handle(msg: BgMessage, sender: chrome.runtime.MessageSender): Pro
     }
     case "mac:sign-out-all":
       return signOut(state.listContainers().map((c) => c.id), "sign-out-all");
+    case "mac:focus-tab": {
+      if (state.containerOfTab(msg.tabId) !== msg.containerId) throw new Error(tr("This tab has moved or closed", "Вкладка перемещена или закрыта"));
+      const tab = await chrome.tabs.get(msg.tabId);
+      if (state.containerOfTab(msg.tabId) !== msg.containerId) throw new Error(tr("This tab has moved or closed", "Вкладка перемещена или закрыта"));
+      await chrome.tabs.update(msg.tabId, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true });
+      return null;
+    }
     case "mac:reopen":
       await reopenTab(msg.tabId, msg.id);
       return null;
@@ -1151,6 +1195,14 @@ installMenus({
 
 // Ctrl+Shift+1/2/3 (and any keys set for 4-10) open a new tab in that container.
 chrome.commands.onCommand.addListener((command, tab) => void (async () => {
+  await startup;
+  if (command === "open-current-container") {
+    const active = tab ?? (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+    const id = active?.id === undefined ? undefined : state.containerOfTab(active.id);
+    if (id) await openTab("chrome://newtab/", id, active.windowId).catch((e) => console.warn(e));
+    else await chrome.tabs.create({ windowId: active?.windowId }).catch((e) => console.warn(e));
+    return;
+  }
   const n = /^open-container-(\d+)$/.exec(command)?.[1];
   const container = n ? state.listContainers()[Number(n) - 1] : undefined;
   if (container) await openTab("chrome://newtab/", container.id, tab?.windowId).catch((e) => console.warn(e));

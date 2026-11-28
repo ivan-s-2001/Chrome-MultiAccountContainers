@@ -77,6 +77,9 @@
       },
       "description": "Open the Containers popup"
     },
+    "open-current-container": {
+      "description": "Open a new tab in the current container"
+    },
     "open-container-1": {
       "description": "Open a new tab in container 1",
       "suggested_key": {
