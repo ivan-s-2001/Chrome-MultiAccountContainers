@@ -31,7 +31,7 @@ export const DEFAULTS: Readonly<Settings> = {
   signOutOnLock: true,
   stripMicrosoftDeviceHeaders: true,
   stripDbscHeaders: true,
-  markTabTitles: true,
+  markTabTitles: false,
   allowBackupExport: true,
   allowBackupImport: true,
 };

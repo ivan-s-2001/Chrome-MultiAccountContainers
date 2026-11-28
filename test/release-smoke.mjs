@@ -65,6 +65,7 @@ try {
 
   // Sign in inside the container, then look from an ordinary tab.
   const url = u("a", "/page");
+  await send({ type: "mac:set-setting", key: "markTabTitles", value: true });
   const insideId = await send({ type: "mac:open", id: work.id, url });
   const inside = await (await browser.waitForTarget((t) => t.url() === url, { timeout: 10_000 })).page();
   await inside.waitForFunction(() => document.readyState === "complete");
@@ -86,6 +87,7 @@ try {
   await outside.goto(u("a", "/echo"));
   const tabList = await send({ type: "mac:list" });
   check("container tab picker lists the opened tab", tabList.containers.find((c) => c.id === work.id)?.openTabs.some((t) => t.id === insideId), tabList);
+  check("native group colour matches container", tabList.containers.find(c => c.id === work.id)?.openTabs.some(t => t.id === insideId && t.nativeGrouped));
   check("focus rejects a tab with the wrong container", Boolean((await send({ type: "mac:focus-tab", tabId: insideId, containerId: "wrong" }))?.error));
   await send({ type: "mac:focus-tab", tabId: insideId, containerId: work.id });
   check("focus selects the container tab", await popup.evaluate(async (id) => (await chrome.tabs.get(id)).active, insideId));

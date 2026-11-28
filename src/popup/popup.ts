@@ -139,8 +139,9 @@ function tabsView(c: ContainerView): void {
     h("div", { class: "notice", role: "alert", hidden: true }),
     h("button", { class: "row new-tab-action", type: "button", onclick: () => void openIn(c) }, icon("plus"), tr("Open new tab", "Новая вкладка")),
     h("hr", { class: "divider" }),
+    c.openTabs.some(t => !t.nativeGrouped) && h("p", { class: "group-warning", role: "status" }, tr("Some tabs have no matching native colour group. Your browser may limit tab grouping.", "Часть вкладок не имеет соответствующей цветной группы. Возможно, браузер ограничивает группировку.")),
     c.openTabs.length ? h("ul", { class: "list tab-list", "aria-label": tr("Open tabs", "Открытые вкладки") },
-      ...c.openTabs.map((tab) => h("li", {},
+      ...c.openTabs.map((tab) => h("li", { "data-color": c.color, class: "container-tab" },
         h("button", { class: "row tab-entry", type: "button", title: tab.title,
           "aria-current": tab.id === state.tab?.id ? "page" : undefined,
           onclick: async () => {

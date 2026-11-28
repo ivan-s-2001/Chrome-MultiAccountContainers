@@ -114,3 +114,6 @@ body { width: 340px; }
 .tab-title { flex: 1; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; text-align: left; }
 .tab-entry[aria-current="page"] { background: var(--surface-container); }
 .new-tab-action { font-weight: 600; }
+
+.container-tab { border-inline-start: 3px solid var(--c, transparent); }
+.group-warning { margin: 8px 16px; color: var(--on-surface-variant); font-size: 12px; line-height: 18px; }

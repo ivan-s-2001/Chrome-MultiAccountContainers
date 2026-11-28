@@ -12,7 +12,7 @@ export interface SnapshotReply {
 /** One container as the popup shows it. */
 export interface ContainerView extends Container {
   tabs: number;
-  openTabs: { id: number; title: string; active: boolean; windowId: number }[];
+  openTabs: { id: number; title: string; active: boolean; windowId: number; nativeGrouped: boolean }[];
   sites: string[];
   /** Every one of its tab groups is collapsed. */
   hidden: boolean;

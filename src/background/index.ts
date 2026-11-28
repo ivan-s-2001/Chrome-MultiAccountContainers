@@ -845,7 +845,7 @@ async function popupState(tabId?: number): Promise<PopupState> {
     const live = groups.filter((g) => g !== null);
     const openTabs = allTabs.filter((t) => t.id !== undefined && state.containerOfTab(t.id) === c.id)
       .sort((a, b) => a.windowId - b.windowId || a.index - b.index)
-      .map((t) => ({ id: t.id!, title: t.title || t.url || tr("New tab", "Новая вкладка"), active: t.active, windowId: t.windowId }));
+      .map((t) => ({ id: t.id!, title: t.title || t.url || tr("New tab", "Новая вкладка"), active: t.active, windowId: t.windowId, nativeGrouped: live.some(g => g.id === t.groupId && g.color === c.color) }));
     containers.push({
       ...c,
       tabs: openTabs.length,
