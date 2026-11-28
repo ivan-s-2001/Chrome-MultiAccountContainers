@@ -6,6 +6,7 @@ import { tr } from "../ui/locale.ts";
 import * as state from "./state.ts";
 
 export interface MenuActions {
+  openNew?(id: string, tab: chrome.tabs.Tab | undefined): Promise<unknown>;
   openLink(url: string, containerId: string, tab: chrome.tabs.Tab): Promise<unknown>;
   reopen(tabId: number, containerId: string | null): Promise<unknown>;
   assign(host: string, containerId: string | null, tabId: number): Promise<unknown>;
@@ -20,6 +21,8 @@ function rebuild(): Promise<void> {
       const containers = state.listContainers();
       const label = (c: state.Container) => state.groupTitle(c);
       if (containers.length) {
+        chrome.contextMenus.create({ id: "new-tab", title: tr("New container tab", "Новая вкладка в контейнере"), contexts: ["action"] });
+        for (const c of containers) chrome.contextMenus.create({ id: `new-tab:${c.id}`, parentId: "new-tab", title: label(c), contexts: ["action"] });
         chrome.contextMenus.create({ id: "open-link", title: tr("Open link in container", "Открыть ссылку в контейнере"), contexts: ["link"] });
         for (const c of containers) {
           chrome.contextMenus.create({ id: `open-link:${c.id}`, parentId: "open-link", title: label(c), contexts: ["link"] });
@@ -50,6 +53,7 @@ function rebuild(): Promise<void> {
 export async function handleMenuClick(info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab | undefined, actions: MenuActions): Promise<void> {
   const [kind, target] = String(info.menuItemId).split(":");
   const containerId = target === NONE ? null : target;
+  if (kind === "new-tab" && containerId) { await actions.openNew?.(containerId, tab); return; }
   if (!tab?.id) return;
   if (kind === "open-link" && containerId && info.linkUrl) await actions.openLink(info.linkUrl, containerId, tab);
   if (kind === "reopen") await actions.reopen(tab.id, containerId);

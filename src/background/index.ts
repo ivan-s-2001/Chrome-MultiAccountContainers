@@ -11,7 +11,7 @@ import {
   siteOf,
 } from "../shared/cookie.ts";
 import { validateBackup } from "../shared/backup.ts";
-import type { Backup, BgMessage, ContainerView, PopupState, PromptInfo, SnapshotReply } from "../shared/messages.ts";
+import type { Backup, BgMessage, ContainerView, PopupState, PromptInfo, SnapshotReply, StartInfo } from "../shared/messages.ts";
 import { installMenus } from "./menus.ts";
 import { installSync, pull as syncPull, push as syncPush, syncStatus } from "./sync.ts";
 import { LOCKDOWN_RULE, buildRules, buildSafeRules, ruleOrigins, ruleUsage, serviceWorkerHosts as hostsFor } from "./rules.ts";
@@ -971,6 +971,26 @@ async function handle(msg: BgMessage, sender: chrome.runtime.MessageSender): Pro
 
   if (!fromExtensionPage(sender)) return null;
   switch (msg.type) {
+    case "mac:start-info": {
+      if (sender.frameId !== 0 || sender.tab?.id === undefined || new URL(sender.url!).pathname !== "/start.html") return null;
+      const container = state.getContainer(state.containerOfTab(sender.tab.id) ?? "");
+      if (!container) return null;
+      return { container: pick(container), sites: Object.keys(state.assignmentsOf(container.id)).sort() } satisfies StartInfo;
+    }
+    case "mac:start-navigate": {
+      if (sender.frameId !== 0 || sender.tab?.id === undefined || new URL(sender.url!).pathname !== "/start.html") throw new Error("Invalid start page");
+      const id = sender.tab.id;
+      const containerId = state.containerOfTab(id);
+      if (!containerId) throw new Error(tr("This tab is no longer in a container", "Вкладка больше не в контейнере"));
+      const url = new URL(msg.url);
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password) throw new Error(tr("Enter an HTTP or HTTPS address", "Введите адрес HTTP или HTTPS"));
+      await noteContainerOrigin(url.href, containerId);
+      await barrier();
+      const tab = await chrome.tabs.get(id);
+      if (tab.url !== chrome.runtime.getURL("start.html") || state.containerOfTab(id) !== containerId) throw new Error(tr("Tab changed", "Вкладка изменилась"));
+      await chrome.tabs.update(id, { url: url.href });
+      return null;
+    }
     case "mac:list":
       return popupState(msg.tabId);
     case "mac:create":
@@ -1034,7 +1054,7 @@ async function handle(msg: BgMessage, sender: chrome.runtime.MessageSender): Pro
       return null;
     }
     case "mac:open":
-      return openTab(msg.url ?? "chrome://newtab/", msg.id, msg.windowId);
+      return openTab(msg.url ?? chrome.runtime.getURL("start.html"), msg.id, msg.windowId);
   }
   return null;
 }
@@ -1195,6 +1215,7 @@ chrome.runtime.onStartup.addListener(() => void startup.then(async ({ httpTabs }
 // --- Menus, shortcuts, sync ---------------------------------------------------------
 
 installMenus({
+  openNew: (id, tab) => openTab(chrome.runtime.getURL("start.html"), id, tab?.windowId),
   openLink: (url, containerId, tab) => openTab(url, containerId, tab.windowId, tab.index + 1),
   reopen: reopenTab,
   assign: assignSite,
@@ -1206,13 +1227,13 @@ chrome.commands.onCommand.addListener((command, tab) => void (async () => {
   if (command === "open-current-container") {
     const active = tab ?? (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
     const id = active?.id === undefined ? undefined : state.containerOfTab(active.id);
-    if (id) await openTab("chrome://newtab/", id, active.windowId).catch((e) => console.warn(e));
+    if (id) await openTab(chrome.runtime.getURL("start.html"), id, active.windowId).catch((e) => console.warn(e));
     else await chrome.tabs.create({ windowId: active?.windowId }).catch((e) => console.warn(e));
     return;
   }
   const n = /^open-container-(\d+)$/.exec(command)?.[1];
   const container = n ? state.listContainers()[Number(n) - 1] : undefined;
-  if (container) await openTab("chrome://newtab/", container.id, tab?.windowId).catch((e) => console.warn(e));
+  if (container) await openTab(chrome.runtime.getURL("start.html"), container.id, tab?.windowId).catch((e) => console.warn(e));
 })());
 
 void startup.then(() => installSync({
@@ -1260,7 +1281,7 @@ if (!__RELEASE__) Object.assign(globalThis, {
       // Same path as a real keypress: the onCommand listener above.
       const n = /^open-container-(\d+)$/.exec(name)?.[1];
       const container = n ? state.listContainers()[Number(n) - 1] : undefined;
-      void (container ? openTab("chrome://newtab/", container.id) : Promise.resolve()).then(() => resolve());
+      void (container ? openTab(chrome.runtime.getURL("start.html"), container.id) : Promise.resolve()).then(() => resolve());
     }),
     menuClick: (info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab) =>
       import("./menus.ts").then((m) => m.handleMenuClick(info, tab, {

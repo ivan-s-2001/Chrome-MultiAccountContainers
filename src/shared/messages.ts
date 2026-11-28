@@ -26,6 +26,11 @@ export interface PopupState {
   tab: { id: number; containerId: string | null; host: string | null; assignment: Assignment | null } | null;
 }
 
+export interface StartInfo {
+  container: Pick<Container, "id" | "name" | "emoji" | "color">;
+  sites: string[];
+}
+
 export interface PromptInfo {
   host: string;
   target: Pick<Container, "id" | "name" | "emoji" | "color">;
@@ -56,6 +61,8 @@ export type BgMessage =
   | { type: "mac:activity" }
   | { type: "mac:tab-marker" }
   | { type: "mac:list"; tabId?: number }
+  | { type: "mac:start-info" }
+  | { type: "mac:start-navigate"; url: string }
   | { type: "mac:create"; name: string; color: GroupColor; emoji?: string }
   | { type: "mac:update"; id: string; name?: string; color?: GroupColor; emoji?: string }
   | { type: "mac:reorder"; ids: string[] }

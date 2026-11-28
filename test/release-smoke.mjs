@@ -57,6 +57,12 @@ try {
   const list = await send({ type: "mac:list" });
   check("list shows it", list?.containers?.some((c) => c.id === work.id), list);
 
+  const startId = await send({ type: "mac:open", id: work.id });
+  const startPage = await (await browser.waitForTarget((t) => t.url() === `${base}/start.html`, { timeout: 10000 })).page();
+  await startPage.waitForFunction(() => document.title.includes("Work"));
+  check("new container tab displays its identity", typeof startId === "number");
+  await startPage.close();
+
   // Sign in inside the container, then look from an ordinary tab.
   const url = u("a", "/page");
   const insideId = await send({ type: "mac:open", id: work.id, url });
