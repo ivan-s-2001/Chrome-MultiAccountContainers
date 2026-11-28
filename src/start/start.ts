@@ -1,6 +1,6 @@
 import type { StartInfo } from "../shared/messages.ts";
 import { startUrl } from "../shared/start-url.ts";
-import { TAB_MARKERS } from "../shared/tab-marker.ts";
+import { drawTabIcon } from "../shared/tab-marker.ts";
 import { avatar, h, icon, send } from "../ui/dom.ts";
 import { tr } from "../ui/locale.ts";
 
@@ -12,7 +12,17 @@ async function main(): Promise<void> {
     return;
   }
   const c = info.container;
-  document.title = TAB_MARKERS[c.color] + " " + c.name;
+  document.title = c.name;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 32;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    drawTabIcon(ctx, null, 0, 0, c.color);
+    ctx.fillStyle = ctx.strokeStyle as string;
+    ctx.beginPath(); ctx.arc(16, 16, 5, 0, Math.PI * 2); ctx.fill();
+    const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (link) link.href = canvas.toDataURL("image/png");
+  }
   const address = h("input", { class: "input", type: "text", autocomplete: "off", placeholder: tr("Address or search", "Адрес или поиск"), "aria-label": tr("Address or search", "Адрес или поиск") });
   const notice = h("p", { role: "alert", class: "error-text" });
   let busy = false;

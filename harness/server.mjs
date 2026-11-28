@@ -45,6 +45,10 @@ function handler(req, res) {
     case "/app/echo":
       return json(res, 200, { host: url.hostname, path: url.pathname, cookie }, cookieHeaders);
 
+    case "/favicon.ico":
+      res.writeHead(200, { "content-type": "image/svg+xml" });
+      return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="10" fill="#222"/></svg>');
+
     case "/page":
       return html(res, `<script>
   // Runs before anything else on the page: proves the shim is in place in time.

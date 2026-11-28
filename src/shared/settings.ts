@@ -16,7 +16,7 @@ export interface Settings {
   stripMicrosoftDeviceHeaders: boolean;
   /** Keep Chrome's Device Bound Session Credentials (Sec-Session-*) out of container tabs. */
   stripDbscHeaders: boolean;
-  /** Decorate page titles with the container colour; never include the name. */
+  /** Legacy key name: decorate site favicons with the container colour, without changing titles. */
   markTabTitles: boolean;
   allowBackupExport: boolean;
   allowBackupImport: boolean;

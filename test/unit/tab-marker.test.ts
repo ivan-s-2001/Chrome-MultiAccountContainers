@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { markerTitle, TAB_MARKERS } from "../../src/shared/tab-marker.ts";
+import { TAB_COLORS, safeIconSource } from "../../src/shared/tab-marker.ts";
 
-test("every group colour adds a distinct visual mark", () => {
-  assert.equal(new Set(Object.values(TAB_MARKERS)).size, 9);
-  assert.equal(markerTitle("GitHub", "blue"), "🟦 GitHub");
-  assert.equal(markerTitle("GitHub", "red"), "🟥 GitHub");
+test("nine distinct colours", () => {
+  assert.equal(new Set(Object.values(TAB_COLORS)).size, 9);
 });
-test("normal and untitled tabs are unchanged", () => {
-  assert.equal(markerTitle("GitHub", null), "GitHub");
-  assert.equal(markerTitle("", "blue"), "");
+test("icon sources stay in the site or are embedded image data", () => {
+  const page = "https://example.org/test";
+  assert.equal(safeIconSource("/favicon.ico", page), "https://example.org/favicon.ico");
+  assert.equal(safeIconSource("https://other.org/icon.png", page), null);
+  assert.equal(safeIconSource("https://u:p@example.org/icon.png", page), null);
+  assert.equal(safeIconSource("javascript:alert(1)", page), null);
+  assert.equal(safeIconSource("data:image/png;base64,abc", page), "data:image/png;base64,abc");
 });

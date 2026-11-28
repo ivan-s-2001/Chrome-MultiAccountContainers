@@ -69,11 +69,12 @@ try {
   const inside = await (await browser.waitForTarget((t) => t.url() === url, { timeout: 10_000 })).page();
   await inside.waitForFunction(() => document.readyState === "complete");
   await inside.evaluate(() => { document.title = "Container test"; });
-  await inside.waitForFunction(() => document.title === "🟥 Container test", { timeout: 5000 });
-  check("individual container tab title is marked", true);
+  await inside.waitForSelector('link[data-container-outline]', { timeout: 5000 });
+  check("individual favicon outlined", await inside.$eval('link[data-container-outline]', l => l.href.startsWith("data:image/png")));
+  check("site title preserved", await inside.title() === "Container test");
   await send({ type: "mac:set-setting", key: "markTabTitles", value: false });
-  await inside.waitForFunction(() => document.title === "Container test", { timeout: 5000 });
-  check("disabling marker restores the original title", true);
+  await inside.waitForFunction(() => !document.querySelector('link[data-container-outline]'), { timeout: 5000 });
+  check("disabling marker removes only the generated icon", await inside.title() === "Container test");
   await send({ type: "mac:set-setting", key: "markTabTitles", value: true });
   await inside.evaluate((p) => fetch(p), "/set?c=session%3Dwork%3B%20Path%3D%2F");
   await sleep(300);

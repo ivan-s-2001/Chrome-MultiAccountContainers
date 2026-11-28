@@ -246,9 +246,9 @@ function appearanceSection(): HTMLElement {
   return h("section", {},
     h("h2", {}, tr("Appearance", "Оформление")),
     h("div", { class: "card" }, switchRow("markTabTitles",
-      tr("Colour markers on individual tabs", "Цветные метки на отдельных вкладках"),
-      tr("Adds a coloured symbol to web page titles. The site can read its title; no container name is exposed. Native browser pages cannot be marked.",
-        "Добавляет цветной символ в заголовок веб-страницы. Сайт может прочитать заголовок, но название контейнера не передаётся. Системные вкладки браузера недоступны."))));
+      tr("Colour outline on site icons", "Цветная рамка вокруг иконок вкладок"),
+      tr("Preserves the original page title and outlines the site icon locally. If the icon cannot be rendered safely, only the native tab group is used.",
+        "Название страницы остаётся прежним. Вокруг иконки сайта добавляется цветная рамка. Если иконка недоступна, используется только нативная группа вкладок."))));
 }
 
 async function main(): Promise<void> {

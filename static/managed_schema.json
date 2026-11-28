@@ -48,8 +48,8 @@
       "type": "boolean"
     },
     "markTabTitles": {
-      "title": "Mark container tab titles",
-      "description": "Add a coloured symbol to the title of web pages in container tabs. Websites can read their own document title.",
+      "title": "Outline container tab favicons",
+      "description": "Decorate supported website icons locally with the container colour. The original title is unchanged.",
       "type": "boolean"
     }
   }
