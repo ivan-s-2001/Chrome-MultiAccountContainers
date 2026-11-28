@@ -1,3 +1,4 @@
+import { tr } from "../ui/locale.ts";
 // Options page: sync, backup, keyboard shortcuts, and what the extension
 // stores, in chrome://settings's card-of-rows layout.
 
@@ -16,7 +17,7 @@ async function setSetting<K extends SettingKey>(key: K, value: Settings[K]): Pro
 }
 
 function lockedNote(): HTMLElement {
-  return h("p", { class: "secondary locked-note" }, icon("lock"), "Set by your organization");
+  return h("p", { class: "secondary locked-note" }, icon("lock"), tr("Set by your organization", "Задано администратором"));
 }
 
 type BoolKey = { [K in SettingKey]: Settings[K] extends boolean ? K : never }[SettingKey];
@@ -57,23 +58,24 @@ async function syncSection(): Promise<HTMLElement> {
   const line = h("p", { class: "secondary status-line", role: "status" });
   async function paint(): Promise<void> {
     const status = await send<SyncStatus>({ type: "mac:sync-status" });
-    if (!status.enabled) line.replaceChildren(h("span", { class: "status-ok" }, "Off. Changes stay on this computer."));
+    if (!status.enabled) line.replaceChildren(h("span", { class: "status-ok" }, tr("Off. Changes stay on this computer.", "Выключено. Изменения сохраняются на этом компьютере.")));
     else if (status.error) line.replaceChildren(h("span", { class: "status-bad" }, `Couldn't sync: ${status.error}`));
     else line.replaceChildren(h("span", { class: "status-ok" }, `On. Last synced ${ago(Math.max(status.lastPush, status.lastPull))}.`));
   }
   await paint();
   return h("section", {},
-    h("h2", {}, "Sync"),
+    h("h2", {}, tr("Sync", "Синхронизация")),
     h("div", { class: "card" },
-      switchRow("syncEnabled", "Sync containers and site assignments",
+      switchRow("syncEnabled", tr("Sync containers and site assignments", "Синхронизировать контейнеры и правила сайтов"),
         "Sends container names, colours, emoji and the addresses of “always open” sites to the Google account this Chrome profile is signed in to, so your other computers get them. Sign-ins and cookies never leave this computer. Turning sync off removes them from the account.",
         line, paint)));
 }
 
-const IDLE_CHOICES = [60, 120, 240, 480, 1440, 10080, 43200];
+const IDLE_CHOICES = [0, 60, 120, 240, 480, 1440, 10080, 43200];
 
 /** "4 hours", "1 day", "90 minutes". */
 function duration(minutes: number): string {
+  if (minutes === 0) return tr("Never", "Никогда");
   const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   if (minutes % 1440 === 0) return unit(minutes / 1440, "day");
   if (minutes % 60 === 0) return unit(minutes / 60, "hour");
@@ -83,7 +85,7 @@ function duration(minutes: number): string {
 function idleRow(): HTMLElement {
   const current = settings.values.idleTimeoutMinutes;
   const choices = IDLE_CHOICES.includes(current) ? IDLE_CHOICES : [...IDLE_CHOICES, current].sort((a, b) => a - b);
-  const select = h("select", { class: "select", "aria-label": "Sign out a container after it's unused for", disabled: isLocked("idleTimeoutMinutes"),
+  const select = h("select", { class: "select", "aria-label": tr("Sign out a container after it's unused for", "Выход при бездействии"), disabled: isLocked("idleTimeoutMinutes"),
     onchange: async () => {
       select.disabled = true;
       try {
@@ -93,8 +95,8 @@ function idleRow(): HTMLElement {
         select.disabled = isLocked("idleTimeoutMinutes");
       }
     } }, ...choices.map((m) => h("option", { value: String(m), selected: m === current }, duration(m))));
-  return row("Sign out a container after it's unused for",
-    "Using a container means switching to one of its tabs, or clicking, typing or scrolling in it. Pages that refresh themselves in the background don't count.",
+  return row(tr("Sign out a container after it's unused for", "Выход при бездействии"),
+    tr("Using a container means switching to one of its tabs, or clicking, typing or scrolling in it. Pages that refresh themselves in the background don't count.", "Учитываются переключение на вкладку, нажатия, ввод и прокрутка. Фоновое обновление страниц не учитывается."),
     select, isLocked("idleTimeoutMinutes") ? lockedNote() : null);
 }
 
@@ -107,14 +109,14 @@ function signOutAllRow(): HTMLElement {
   const slot = h("div", {});
   const start = h("button", { class: "btn danger", type: "button", onclick: () => {
     start.hidden = true;
-    const box = h("div", { class: "confirm", role: "alertdialog", "aria-label": "Sign out of all containers" },
+    const box = h("div", { class: "confirm", role: "alertdialog", "aria-label": tr("Sign out of all containers", "Выйти из всех контейнеров") },
       h("p", {}, "Every container will be signed out of every site, and its open tabs will reload. Names, colours and sites stay."),
       h("div", { class: "buttons" },
         h("button", { class: "btn text", type: "button", onclick: () => {
           slot.replaceChildren();
           start.hidden = false;
           start.focus();
-        } }, "Cancel"),
+        } }, tr("Cancel", "Отмена")),
         h("button", { class: "btn danger filled", type: "button", onclick: async () => {
           try {
             const names = await send<string[]>({ type: "mac:sign-out-all" });
@@ -124,17 +126,17 @@ function signOutAllRow(): HTMLElement {
           }
           slot.replaceChildren();
           start.hidden = false;
-        } }, "Sign out")));
+        } }, tr("Sign out", "Выйти"))));
     slot.replaceChildren(box);
     box.querySelector<HTMLElement>(".filled")?.focus();
-  } }, icon("signOut"), "Sign out");
-  return row("Sign out of all containers", "For a lost or handed-over computer, or when you leave. Signs every container out of every site now.", start,
+  } }, icon("signOut"), tr("Sign out", "Выйти"));
+  return row(tr("Sign out of all containers", "Выйти из всех контейнеров"), "For a lost or handed-over computer, or when you leave. Signs every container out of every site now.", start,
     h("div", {}, status, slot));
 }
 
 /** How long container sign-ins last. */
 function signInSection(): HTMLElement {
-  const keep = h("input", { type: "checkbox", role: "switch", "aria-label": "Stay signed in after Chrome closes",
+  const keep = h("input", { type: "checkbox", role: "switch", "aria-label": tr("Stay signed in after Chrome closes", "Сохранять авторизацию после закрытия браузера"),
     checked: settings.values.keyStorage === "disk", disabled: isLocked("keyStorage"),
     onchange: async () => {
       keep.disabled = true;
@@ -146,13 +148,13 @@ function signInSection(): HTMLElement {
       }
     } });
   return h("section", {},
-    h("h2", {}, "Sign-ins"),
+    h("h2", {}, tr("Sign-ins", "Авторизация")),
     h("div", { class: "card" },
-      row("Stay signed in after Chrome closes",
+      row(tr("Stay signed in after Chrome closes", "Сохранять авторизацию после закрытия браузера"),
         "When this is off, each container's key is kept only while Chrome is open, so closing Chrome signs every container out. When it's on, keys are saved on this computer next to the encrypted cookies.",
         h("label", { class: "switch" }, keep, h("span", {})), isLocked("keyStorage") ? lockedNote() : null),
       idleRow(),
-      switchRow("signOutOnLock", "Sign out when this computer locks",
+      switchRow("signOutOnLock", tr("Sign out when this computer locks", "Выход при блокировке компьютера"),
         "Every container signs out of every site when you lock the computer or it locks itself."),
       signOutAllRow()));
 }
@@ -160,7 +162,7 @@ function signInSection(): HTMLElement {
 /** The device-identity headers kept out of container tabs (see rules.ts). */
 function deviceSection(): HTMLElement {
   return h("section", {},
-    h("h2", {}, "Device sign-in"),
+    h("h2", {}, tr("Device sign-in", "Авторизация устройства")),
     h("div", { class: "card" },
       switchRow("stripMicrosoftDeviceHeaders", "Keep Windows' Microsoft sign-in out of containers",
         "Stops Windows signing container tabs in with this computer's own work account. While this is on, sites that require a compliant device won't accept container tabs."),
@@ -170,7 +172,7 @@ function deviceSection(): HTMLElement {
 
 /** Why a backup button is unavailable. */
 function turnedOff(key: "allowBackupExport" | "allowBackupImport"): HTMLElement {
-  return isLocked(key) ? lockedNote() : h("p", { class: "secondary" }, "Turned off.");
+  return isLocked(key) ? lockedNote() : h("p", { class: "secondary" }, tr("Turned off.", "Выключено."));
 }
 
 function backupSection(): HTMLElement {
@@ -199,14 +201,14 @@ function backupSection(): HTMLElement {
     URL.revokeObjectURL(a.href);
     result.className = "secondary";
     result.textContent = `Exported ${backup.containers.length} container${backup.containers.length === 1 ? "" : "s"}.`;
-  } }, icon("download"), "Export");
+  } }, icon("download"), tr("Export", "Экспорт"));
   return h("section", {},
-    h("h2", {}, "Backup"),
+    h("h2", {}, tr("Backup", "Резервное копирование")),
     h("div", { class: "card" },
-      row("Export containers and site assignments", "Saves a file you can import on another computer. It contains no sign-ins.", exportBtn,
+      row(tr("Export containers and site assignments", "Экспорт контейнеров и правил сайтов"), "Saves a file you can import on another computer. It contains no sign-ins.", exportBtn,
         settings.values.allowBackupExport ? null : turnedOff("allowBackupExport")),
-      row("Import from a file", result,
-        h("button", { class: "btn", type: "button", disabled: !settings.values.allowBackupImport, onclick: () => file.click() }, icon("upload"), "Import"),
+      row(tr("Import from a file", "Импорт из файла"), result,
+        h("button", { class: "btn", type: "button", disabled: !settings.values.allowBackupImport, onclick: () => file.click() }, icon("upload"), tr("Import", "Импорт")),
         settings.values.allowBackupImport ? null : turnedOff("allowBackupImport")),
       file));
 }
@@ -215,34 +217,43 @@ async function shortcutsSection(): Promise<HTMLElement> {
   const commands = await chrome.commands.getAll();
   const set = commands.filter((c) => c.shortcut);
   const label = (c: chrome.commands.Command) =>
-    c.name === "_execute_action" ? "Open this popup" : c.description || c.name || "";
+    c.name === "_execute_action" ? tr("Open this popup", "Открыть меню контейнеров") : c.description || c.name || "";
   return h("section", {},
-    h("h2", {}, "Keyboard shortcuts"),
+    h("h2", {}, tr("Keyboard shortcuts", "Горячие клавиши")),
     h("div", { class: "card" },
       ...(set.length
         ? set.map((c) => h("div", { class: "card-row" }, h("p", { class: "grow" }, label(c)), h("kbd", {}, c.shortcut!)))
-        : [h("div", { class: "card-row" }, h("p", { class: "grow secondary" }, "No shortcuts are set."))]),
+        : [h("div", { class: "card-row" }, h("p", { class: "grow secondary" }, tr("No shortcuts are set.", "Сочетания клавиш не настроены.")))]),
       h("button", { class: "card-row link-row", type: "button", onclick: () => chrome.tabs.create({ url: "chrome://extensions/shortcuts" }) },
-        h("span", { class: "grow" }, "Change keyboard shortcuts"), icon("external"))));
+        h("span", { class: "grow" }, tr("Change keyboard shortcuts", "Изменить сочетания клавиш")), icon("external"))));
 }
 
 function privacySection(): HTMLElement {
   return h("section", {},
-    h("h2", {}, "Privacy"),
+    h("h2", {}, tr("Privacy", "Конфиденциальность")),
     h("div", { class: "card" },
       h("div", { class: "card-row note" }, icon("lock"), h("div", { class: "grow" },
-        h("p", {}, "Container cookies are stored encrypted"),
+        h("p", {}, tr("Container cookies are stored encrypted", "Cookies контейнеров хранятся в зашифрованном виде")),
         h("p", { class: "secondary" }, settings.values.keyStorage === "memory"
           ? "Each container's cookies are encrypted with a key of their own, kept only in memory until Chrome closes. Site data such as local storage is kept apart per container, not encrypted."
           : "Each container's cookies are encrypted with a key of their own, saved next to them on this computer. Site data such as local storage is kept apart per container, not encrypted."))),
       h("div", { class: "card-row note" }, icon("signOut"), h("div", { class: "grow" },
-        h("p", {}, `Unused containers sign out after ${duration(settings.values.idleTimeoutMinutes)}`),
+        h("p", {}, settings.values.idleTimeoutMinutes === 0 ? tr("Idle sign-out is disabled", "Выход при бездействии отключён") : tr(`Unused containers sign out after ${duration(settings.values.idleTimeoutMinutes)}`, `Выход при бездействии: ${duration(settings.values.idleTimeoutMinutes)}`)),
         h("p", { class: "secondary" }, "Signing out empties the container's cookies and makes its site data unreachable. Its name, colour and sites stay.")))));
+}
+
+function appearanceSection(): HTMLElement {
+  return h("section", {},
+    h("h2", {}, tr("Appearance", "Оформление")),
+    h("div", { class: "card" }, switchRow("markTabTitles",
+      tr("Colour outline on site icons", "Цветная рамка вокруг иконок вкладок"),
+      tr("Preserves the original page title and outlines the site icon locally. If the icon cannot be rendered safely, only the native tab group is used.",
+        "Название страницы остаётся прежним. Вокруг иконки сайта добавляется цветная рамка. Если иконка недоступна, используется только нативная группа вкладок."))));
 }
 
 async function main(): Promise<void> {
   settings = await send<Resolved>({ type: "mac:settings" });
-  app.replaceChildren(signInSection(), await syncSection(), deviceSection(), backupSection(), await shortcutsSection(), privacySection());
+  app.replaceChildren(appearanceSection(), signInSection(), await syncSection(), deviceSection(), backupSection(), await shortcutsSection(), privacySection());
 }
 
 void main();

@@ -16,6 +16,8 @@ export interface Settings {
   stripMicrosoftDeviceHeaders: boolean;
   /** Keep Chrome's Device Bound Session Credentials (Sec-Session-*) out of container tabs. */
   stripDbscHeaders: boolean;
+  /** Legacy key name: decorate site favicons with the container colour, without changing titles. */
+  markTabTitles: boolean;
   allowBackupExport: boolean;
   allowBackupImport: boolean;
 }
@@ -29,6 +31,7 @@ export const DEFAULTS: Readonly<Settings> = {
   signOutOnLock: true,
   stripMicrosoftDeviceHeaders: true,
   stripDbscHeaders: true,
+  markTabTitles: false,
   allowBackupExport: true,
   allowBackupImport: true,
 };
@@ -45,7 +48,7 @@ export function validValue<K extends SettingKey>(key: K, value: unknown): Settin
     case "keyStorage":
       return (value === "memory" || value === "disk" ? value : undefined) as Settings[K] | undefined;
     case "idleTimeoutMinutes":
-      return (Number.isInteger(value) && (value as number) >= IDLE_MIN && (value as number) <= IDLE_MAX ? value : undefined) as Settings[K] | undefined;
+      return (value === 0 || (Number.isInteger(value) && (value as number) >= IDLE_MIN && (value as number) <= IDLE_MAX) ? value : undefined) as Settings[K] | undefined;
     default:
       return (typeof value === "boolean" ? value : undefined) as Settings[K] | undefined;
   }

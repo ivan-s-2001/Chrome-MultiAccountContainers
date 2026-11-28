@@ -1,3 +1,4 @@
+import { tr } from "./locale.ts";
 // Tiny DOM helpers and the icon set shared by the extension's pages.
 
 import type { BgMessage } from "../shared/messages.ts";
@@ -32,6 +33,7 @@ export async function send<T>(msg: BgMessage): Promise<T> {
 
 // Stroke icons, 24-unit grid. Paths from Feather Icons (MIT, (c) Cole Bemis).
 const ICONS = {
+  chevronRight: '<polyline points="9 18 15 12 9 6"/>',
   search: '<circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/>',
   plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
   edit: '<path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>',
@@ -66,8 +68,8 @@ export function icon(name: IconName): SVGSVGElement {
 export const COLORS = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"] as const;
 
 export const COLOR_NAMES: Record<(typeof COLORS)[number], string> = {
-  grey: "Grey", blue: "Blue", red: "Red", yellow: "Yellow", green: "Green",
-  pink: "Pink", purple: "Purple", cyan: "Cyan", orange: "Orange",
+  grey: tr("Grey", "Серый"), blue: tr("Blue", "Синий"), red: tr("Red", "Красный"), yellow: tr("Yellow", "Жёлтый"), green: tr("Green", "Зелёный"),
+  pink: tr("Pink", "Розовый"), purple: tr("Purple", "Фиолетовый"), cyan: tr("Cyan", "Бирюзовый"), orange: tr("Orange", "Оранжевый"),
 };
 
 /** A container's avatar: its emoji, or its first letter, on its colour. */

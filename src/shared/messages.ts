@@ -12,6 +12,7 @@ export interface SnapshotReply {
 /** One container as the popup shows it. */
 export interface ContainerView extends Container {
   tabs: number;
+  openTabs: { id: number; title: string; active: boolean; windowId: number; nativeGrouped: boolean }[];
   sites: string[];
   /** Every one of its tab groups is collapsed. */
   hidden: boolean;
@@ -23,6 +24,11 @@ export interface PopupState {
   containers: ContainerView[];
   /** The tab the popup was opened over. */
   tab: { id: number; containerId: string | null; host: string | null; assignment: Assignment | null } | null;
+}
+
+export interface StartInfo {
+  container: Pick<Container, "id" | "name" | "emoji" | "color">;
+  sites: string[];
 }
 
 export interface PromptInfo {
@@ -53,7 +59,10 @@ export type BgMessage =
   | { type: "mac:set-cookie"; cookie: string; url?: string }
   | { type: "mac:barrier" }
   | { type: "mac:activity" }
+  | { type: "mac:tab-marker" }
   | { type: "mac:list"; tabId?: number }
+  | { type: "mac:start-info" }
+  | { type: "mac:start-navigate"; url: string }
   | { type: "mac:create"; name: string; color: GroupColor; emoji?: string }
   | { type: "mac:update"; id: string; name?: string; color?: GroupColor; emoji?: string }
   | { type: "mac:reorder"; ids: string[] }
@@ -62,6 +71,7 @@ export type BgMessage =
   | { type: "mac:sign-out-all" }
   | { type: "mac:delete"; id: string }
   | { type: "mac:open"; id: string; url?: string; windowId?: number }
+  | { type: "mac:focus-tab"; tabId: number; containerId: string }
   | { type: "mac:reopen"; tabId: number; id: string | null }
   | { type: "mac:assign"; host: string; id: string | null; tabId?: number }
   | { type: "mac:prompt-info"; url: string }

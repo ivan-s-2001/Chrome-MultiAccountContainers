@@ -20,3 +20,7 @@ test("the threshold follows the setting", () => {
 test("a container with no recorded use counts as idle", () => {
   assert.deepEqual(idleIds({}, ["x"], 240, now), ["x"]);
 });
+
+test("disabled timeout never signs out unused containers", () => {
+  assert.deepEqual(idleIds({ a: now - 43200 * min }, ["a", "b"], 0, now), []);
+});

@@ -17,9 +17,9 @@
     },
     "idleTimeoutMinutes": {
       "title": "Idle sign-out (minutes)",
-      "description": "Sign a container out after this many minutes without being used. 15 to 43200.",
+      "description": "Sign a container out after this many minutes without being used. 0 disables idle sign-out; otherwise 15 to 43200.",
       "type": "integer",
-      "minimum": 15,
+      "minimum": 0,
       "maximum": 43200
     },
     "signOutOnLock": {
@@ -45,6 +45,11 @@
     "allowBackupImport": {
       "title": "Allow backup import",
       "description": "Allow importing containers and site assignments from a file.",
+      "type": "boolean"
+    },
+    "markTabTitles": {
+      "title": "Outline container tab favicons",
+      "description": "Decorate supported website icons locally with the container colour. The original title is unchanged.",
       "type": "boolean"
     }
   }
