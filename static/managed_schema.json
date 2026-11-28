@@ -46,6 +46,11 @@
       "title": "Allow backup import",
       "description": "Allow importing containers and site assignments from a file.",
       "type": "boolean"
+    },
+    "markTabTitles": {
+      "title": "Mark container tab titles",
+      "description": "Add a coloured symbol to the title of web pages in container tabs. Websites can read their own document title.",
+      "type": "boolean"
     }
   }
 }

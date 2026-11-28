@@ -54,6 +54,7 @@ export type BgMessage =
   | { type: "mac:set-cookie"; cookie: string; url?: string }
   | { type: "mac:barrier" }
   | { type: "mac:activity" }
+  | { type: "mac:tab-marker" }
   | { type: "mac:list"; tabId?: number }
   | { type: "mac:create"; name: string; color: GroupColor; emoji?: string }
   | { type: "mac:update"; id: string; name?: string; color?: GroupColor; emoji?: string }

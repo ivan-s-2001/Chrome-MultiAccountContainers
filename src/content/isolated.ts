@@ -11,6 +11,10 @@ import {
   type ToMain,
 } from "../shared/messages.ts";
 
+import { installTabMarker } from "./tab-marker.ts";
+
+if (window.top === window && /^https?:$/.test(location.protocol)) installTabMarker();
+
 const send = (msg: BgMessage) => chrome.runtime.sendMessage(msg);
 
 /** about:blank-style frames act for their parent (or opener) document. */

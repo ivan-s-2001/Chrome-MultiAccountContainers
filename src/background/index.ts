@@ -57,6 +57,7 @@ async function paintIdentity(tabId: number): Promise<void> {
     ? tr("Containers", "Контейнеры") + " · " + container.name
     : tr("Containers", "Контейнеры");
   const text = messages.length ? "!" : container ? Array.from(container.name).slice(0, 2).join("").toUpperCase() : "";
+  void chrome.tabs.sendMessage(tabId, { type: "mac:refresh-tab-marker" }, { frameId: 0 }).catch(() => {});
   await Promise.all([
     chrome.action.setBadgeBackgroundColor({ tabId, color: messages.length ? "#c5221f" : container ? badgeColors[container.color] : "#5f6368" }),
     chrome.action.setBadgeText({ tabId, text }),
@@ -667,6 +668,7 @@ async function groupTabNow(tabId: number, containerId: string): Promise<void> {
     if (groupId !== undefined) {
       await chrome.tabs.group({ groupId, tabIds: [tabId] });
       await state.setGroupOwner(groupId, containerId);
+      if (tab.active) await chrome.tabGroups.update(groupId, { collapsed: false });
       return;
     }
     groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId: tab.windowId } });
@@ -767,8 +769,8 @@ export async function openTab(url: string, containerId: string, windowId?: numbe
   await noteContainerOrigin(url, containerId); // before the first request, so no worker answers it
   const tab = await chrome.tabs.create({ url: "about:blank", windowId, ...(index !== undefined && { index }) });
   await classify(tab.id!, containerId);
+  await groupTab(tab.id!, containerId);
   await chrome.tabs.update(tab.id!, { url });
-  void groupTab(tab.id!, containerId);
   return tab.id!;
 }
 
@@ -941,6 +943,10 @@ async function handle(msg: BgMessage, sender: chrome.runtime.MessageSender): Pro
     case "mac:get-snapshot":
       return snapshotFor(sender, msg.url);
 
+    case "mac:tab-marker": {
+      if (sender.frameId !== 0 || sender.tab?.id === undefined || !settings.get().markTabTitles) return null;
+      return state.getContainer(state.containerOfTab(sender.tab.id) ?? "")?.color ?? null;
+    }
     case "mac:activity": {
       const containerId = sender.tab?.id !== undefined ? state.containerOfTab(sender.tab.id) : undefined;
       if (containerId) await state.markUsed(containerId);
@@ -1047,6 +1053,7 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, sendResponse) => {
 // The device-header settings change the container tabs' rules.
 settings.onSettingsChange((next, prev) => {
   if (next.stripMicrosoftDeviceHeaders !== prev.stripMicrosoftDeviceHeaders || next.stripDbscHeaders !== prev.stripDbscHeaders) void scheduleSync();
+  if (next.markTabTitles !== prev.markTabTitles) void repaintIdentities().catch(() => {});
 });
 
 const startup: Promise<{ httpTabs: number }> = state.ready

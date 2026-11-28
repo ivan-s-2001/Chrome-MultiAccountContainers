@@ -32,6 +32,9 @@ const browser = await puppeteer.launch({
   pipe: true,
   enableExtensions: [DIR],
   executablePath: process.env.CHROME_PATH,
+  dumpio: Boolean(process.env.CI),
+  // Only on the disposable CI runner, with the local fixture server.
+  args: process.env.CI === 'true' ? ['--no-sandbox', '--disable-setuid-sandbox'] : [],
 });
 
 try {
@@ -59,6 +62,13 @@ try {
   const insideId = await send({ type: "mac:open", id: work.id, url });
   const inside = await (await browser.waitForTarget((t) => t.url() === url, { timeout: 10_000 })).page();
   await inside.waitForFunction(() => document.readyState === "complete");
+  await inside.evaluate(() => { document.title = "Container test"; });
+  await inside.waitForFunction(() => document.title === "🟥 Container test", { timeout: 5000 });
+  check("individual container tab title is marked", true);
+  await send({ type: "mac:set-setting", key: "markTabTitles", value: false });
+  await inside.waitForFunction(() => document.title === "Container test", { timeout: 5000 });
+  check("disabling marker restores the original title", true);
+  await send({ type: "mac:set-setting", key: "markTabTitles", value: true });
   await inside.evaluate((p) => fetch(p), "/set?c=session%3Dwork%3B%20Path%3D%2F");
   await sleep(300);
   const seenInside = (await inside.evaluate(async () => (await fetch("/echo")).json())).cookie;

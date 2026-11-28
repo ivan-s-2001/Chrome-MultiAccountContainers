@@ -242,9 +242,18 @@ function privacySection(): HTMLElement {
         h("p", { class: "secondary" }, "Signing out empties the container's cookies and makes its site data unreachable. Its name, colour and sites stay.")))));
 }
 
+function appearanceSection(): HTMLElement {
+  return h("section", {},
+    h("h2", {}, tr("Appearance", "Оформление")),
+    h("div", { class: "card" }, switchRow("markTabTitles",
+      tr("Colour markers on individual tabs", "Цветные метки на отдельных вкладках"),
+      tr("Adds a coloured symbol to web page titles. The site can read its title; no container name is exposed. Native browser pages cannot be marked.",
+        "Добавляет цветной символ в заголовок веб-страницы. Сайт может прочитать заголовок, но название контейнера не передаётся. Системные вкладки браузера недоступны."))));
+}
+
 async function main(): Promise<void> {
   settings = await send<Resolved>({ type: "mac:settings" });
-  app.replaceChildren(signInSection(), await syncSection(), deviceSection(), backupSection(), await shortcutsSection(), privacySection());
+  app.replaceChildren(appearanceSection(), signInSection(), await syncSection(), deviceSection(), backupSection(), await shortcutsSection(), privacySection());
 }
 
 void main();

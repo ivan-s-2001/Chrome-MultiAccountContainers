@@ -16,6 +16,8 @@ export interface Settings {
   stripMicrosoftDeviceHeaders: boolean;
   /** Keep Chrome's Device Bound Session Credentials (Sec-Session-*) out of container tabs. */
   stripDbscHeaders: boolean;
+  /** Decorate page titles with the container colour; never include the name. */
+  markTabTitles: boolean;
   allowBackupExport: boolean;
   allowBackupImport: boolean;
 }
@@ -29,6 +31,7 @@ export const DEFAULTS: Readonly<Settings> = {
   signOutOnLock: true,
   stripMicrosoftDeviceHeaders: true,
   stripDbscHeaders: true,
+  markTabTitles: true,
   allowBackupExport: true,
   allowBackupImport: true,
 };
